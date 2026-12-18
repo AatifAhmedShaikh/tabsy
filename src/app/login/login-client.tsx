@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Smartphone } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Logo } from "@/components/primitives";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AuthForm } from "@/components/app/auth-form";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
-import { enterDeviceMode } from "@/lib/device";
+import { pendingDeviceGroups } from "@/lib/device";
 import { haptic } from "@/lib/haptics";
 
 /**
@@ -34,6 +34,13 @@ export function LoginClient({
   // instead of the sign-in form. They stay signed in on this device
   // until they log out (You tab).
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
+  // Leftover groups from the removed device-only mode: never deleted,
+  // sign-in offers to import them into the account.
+  const [deviceGroupCount, setDeviceGroupCount] = useState(0);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDeviceGroupCount(pendingDeviceGroups().length);
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -163,25 +170,20 @@ export function LoginClient({
         )}
       </div>
 
-      <div className="mt-8 border-t border-line pt-6">
-        <button
-          type="button"
-          onClick={() => {
-            haptic("select");
-            enterDeviceMode();
-            router.replace("/app");
-          }}
-          className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink font-semibold transition active:translate-y-px"
-        >
-          <Smartphone size={19} strokeWidth={1.75} />
-          Continue on this device
-        </button>
-        <p className="mt-2.5 text-center text-sm leading-relaxed text-muted">
-          No account. Your groups stay only in this browser — not backed
-          up, and friends can&rsquo;t see them. Sign in later to sync and
-          invite people.
+      {deviceGroupCount > 0 && !signedInAs && (
+        <p role="status" className="mt-8 rounded-[12px] bg-surface2 px-4 py-3 text-sm leading-relaxed">
+          <span className="font-semibold">
+            You have {deviceGroupCount}{" "}
+            {deviceGroupCount === 1 ? "group" : "groups"} stored on this
+            device
+          </span>{" "}
+          <span className="text-muted">
+            from before. They are untouched — sign in and Tabsy will offer
+            to import {deviceGroupCount === 1 ? "it" : "them"} into your
+            account so friends can join.
+          </span>
         </p>
-      </div>
+      )}
 
       <p className="mt-8 text-center text-sm text-muted">
         Just looking?{" "}

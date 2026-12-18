@@ -118,8 +118,9 @@ export default function LandingPage() {
               </a>
             </div>
             <p className="mt-4 text-sm text-muted">
-              Free for friend groups. Sign in with email, or use it on this
-              device with no account — no password. Works in the browser, installs to your home screen.
+              Free for friend groups. Sign in with email — no password.
+              Sync your contacts and adding friends is one tap. Works in
+              the browser, installs to your home screen.
             </p>
             <p className="mt-6 text-sm font-medium text-muted">
               The phone is live — tap a preset and watch the balances move.

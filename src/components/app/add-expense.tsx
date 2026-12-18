@@ -90,10 +90,32 @@ function AddExpenseForm({
   onClose: () => void;
   editing?: Expense | null;
 }) {
-  const { addExpense, updateExpense } = useTabsy();
+  const { addExpense, updateExpense, expensesFor } = useTabsy();
   const you = group.members.find((m) => m.isYou) ?? group.members[0]!;
 
   const [draft] = useState<Draft | null>(() => (editing ? null : readDraft(group.id)));
+  // Frictionless defaults: last payer/split for this group, recent
+  // descriptions, and one-tap repeat of the last expense.
+  const groupExpenses = expensesFor(group.id);
+  const lastExpense = groupExpenses[0] ?? null;
+  const recentDescriptions = [
+    ...new Set(groupExpenses.map((e) => e.description)),
+  ].slice(0, 5);
+  const [remembered] = useState<{ payerId?: string; method?: SplitMethod; participantIds?: string[] }>(() => {
+    try {
+      const raw = localStorage.getItem(`tabsy-group-prefs-${group.id}`);
+      return raw ? (JSON.parse(raw) as { payerId?: string; method?: SplitMethod; participantIds?: string[] }) : {};
+    } catch {
+      return {};
+    }
+  });
+  const rememberedPayer =
+    remembered.payerId && group.members.some((m) => m.id === remembered.payerId)
+      ? remembered.payerId
+      : null;
+  const rememberedParticipants = remembered.participantIds?.filter((id) =>
+    group.members.some((m) => m.id === id),
+  );
   const editingExponent = editing
     ? (getCurrency(editing.originalCurrency)?.exponent ?? 2)
     : 2;
@@ -112,13 +134,17 @@ function AddExpenseForm({
   const [description, setDescription] = useState(editing?.description ?? draft?.description ?? "");
   const [pickedCategory, setPickedCategory] = useState<string | null>(editing?.category ?? null);
   const category = pickedCategory ?? suggestCategory(description) ?? "Other";
-  const [payerId, setPayerId] = useState(editing?.paidByMemberId ?? you.id);
+  const [payerId, setPayerId] = useState(editing?.paidByMemberId ?? rememberedPayer ?? you.id);
   const [participantIds, setParticipantIds] = useState<string[]>(
-    editing ? editing.splits.map((s) => s.memberId) : group.members.map((m) => m.id),
+    editing
+      ? editing.splits.map((s) => s.memberId)
+      : rememberedParticipants && rememberedParticipants.length > 0
+        ? rememberedParticipants
+        : group.members.map((m) => m.id),
   );
   const [date, setDate] = useState(editing?.date ?? todayISO());
   const [note, setNote] = useState(editing?.note ?? "");
-  const [method, setMethod] = useState<SplitMethod>(editing?.splitMethod ?? "equal");
+  const [method, setMethod] = useState<SplitMethod>(editing?.splitMethod ?? remembered.method ?? "equal");
   const [perPerson, setPerPerson] = useState<Record<string, string>>(() => {
     if (!editing) return {};
     const seeded: Record<string, string> = {};
@@ -332,6 +358,10 @@ function AddExpenseForm({
       if (!editing) {
         try {
           localStorage.removeItem(`tabsy-draft-${group.id}`);
+          localStorage.setItem(
+            `tabsy-group-prefs-${group.id}`,
+            JSON.stringify({ payerId, method, participantIds }),
+          );
         } catch {
           // ignore
         }
@@ -463,6 +493,51 @@ function AddExpenseForm({
           maxLength={80}
           className={inputClass}
         />
+
+        {!editing && lastExpense && !amount && !description && (
+          <button
+            type="button"
+            onClick={() => {
+              haptic("select");
+              const exp = getCurrency(lastExpense.originalCurrency)?.exponent ?? 2;
+              setAmount((lastExpense.originalAmountMinor / 10 ** exp).toString());
+              setCurrency(lastExpense.originalCurrency);
+              setDescription(lastExpense.description);
+              setPickedCategory(lastExpense.category);
+              setPayerId(lastExpense.paidByMemberId);
+              setParticipantIds(lastExpense.splits.map((s) => s.memberId));
+              setMethod(lastExpense.splitMethod);
+            }}
+            className="flex w-full items-center justify-between rounded-[14px] bg-surface2 px-4 py-3 text-left"
+          >
+            <span className="font-medium">
+              Repeat last: {lastExpense.description}
+            </span>
+            <span className="amount font-bold">
+              {formatMoney(lastExpense.amountMinor, group.currency)}
+            </span>
+          </button>
+        )}
+
+        {!editing && recentDescriptions.length > 0 && description.trim().length <= 2 && (
+          <div className="flex flex-wrap gap-2" aria-label="Recent descriptions">
+            {recentDescriptions
+              .filter((d) => d.toLowerCase() !== description.trim().toLowerCase())
+              .map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => {
+                    haptic("tap");
+                    setDescription(d);
+                  }}
+                  className="inline-flex h-11 items-center rounded-full bg-surface2 px-4 text-sm font-medium transition active:translate-y-px"
+                >
+                  {d}
+                </button>
+              ))}
+          </div>
+        )}
 
         {description.trim().length > 2 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Category">

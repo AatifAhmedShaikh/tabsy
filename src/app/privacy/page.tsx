@@ -29,7 +29,7 @@ export default function PrivacyPage() {
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Your controls</h2>
-          <p className="mt-2">You can export your group data as CSV from your profile at any time. You can delete your account yourself from the You tab: your profile (name, email, UPI ID), sign-in credentials and invite links you created are permanently deleted. Expense and settlement records you took part in remain in their groups under &ldquo;Deleted user&rdquo; so everyone else&rsquo;s balances stay correct; they no longer identify you. Groups stored only on your device are separate and have their own delete option on the device.</p>
+          <p className="mt-2">You can export your group data as CSV from your profile at any time. You can delete your account yourself from the You tab: your profile (name, email, UPI ID), sign-in credentials and invite links you created are permanently deleted. Expense and settlement records you took part in remain in their groups under &ldquo;Deleted user&rdquo; so everyone else&rsquo;s balances stay correct; they no longer identify you. Synced contacts (names and phone numbers you pick or paste) are stored only in your browser and never uploaded; remove them any time from the People tab. Groups left over from the old device-only mode stay on the device until you import or delete them.</p>
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Grievances and contact</h2>
