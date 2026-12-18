@@ -120,7 +120,7 @@ function CreateGroupForm({
           aria-label="Group name"
           maxLength={40}
           autoFocus
-          className={inputClass}
+          className={`${inputClass} px-5`}
         />
 
         <div>

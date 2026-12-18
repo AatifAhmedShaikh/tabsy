@@ -44,8 +44,16 @@ export function LoginClient({
   }, [nextPath, router]);
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[520px] flex-col px-5 py-8">
-      <div className="flex items-center justify-between">
+    <main className="relative mx-auto flex min-h-dvh w-full max-w-[1120px] flex-col overflow-hidden px-5 py-8 sm:px-8">
+      {/* Group-colour blocks, desktop only, so the page is not a lone
+          column floating in empty space. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden lg:block">
+        <div className="absolute -left-16 top-24 h-44 w-44 rounded-[36px]" style={{ background: "#5FD3B0" }} />
+        <div className="absolute -right-10 top-40 h-36 w-36 rounded-full" style={{ background: "#FF7A9E" }} />
+        <div className="absolute bottom-24 left-[12%] h-24 w-24 rounded-full" style={{ background: "#B79CFF" }} />
+        <div className="absolute bottom-36 right-[14%] h-28 w-28 rounded-[28px]" style={{ background: "#FFB400" }} />
+      </div>
+      <div className="relative flex items-center justify-between">
         <Link href="/" aria-label="Tabsy home">
           <Logo size={28} />
         </Link>
@@ -57,7 +65,8 @@ export function LoginClient({
         </Link>
       </div>
 
-      <h1 className="mt-12 font-display text-[36px] font-extrabold leading-tight tracking-tight">
+      <div className="relative mx-auto my-auto w-full max-w-[520px] py-10 lg:rounded-[28px] lg:border lg:border-line lg:bg-surface lg:p-10 lg:shadow-[var(--shadow-sheet)]">
+      <h1 className="font-display text-[36px] font-extrabold leading-tight tracking-tight">
         Sign in to Tabsy
       </h1>
       <p className="mt-3 max-w-[44ch] leading-relaxed text-muted">
@@ -108,11 +117,22 @@ export function LoginClient({
         </Link>{" "}
         — no account needed.
       </p>
-      <p className="mt-auto pt-10 text-center text-[13px] text-muted">
+      <p className="mt-8 text-center text-[13px] text-muted">
         By continuing you agree to the{" "}
         <Link href="/terms" className="underline underline-offset-2">Terms</Link> and{" "}
         <Link href="/privacy" className="underline underline-offset-2">Privacy Policy</Link>.
       </p>
+      </div>
+      <footer className="relative flex items-center justify-between gap-4 pt-6 text-sm text-muted">
+        <p>Split the spend. Keep the friendship.</p>
+        <div aria-hidden="true" className="flex gap-1.5">
+          {["#FFB400", "#FF6B57", "#FF7A9E", "#FF8A3D", "#C6E34B", "#5FD3B0", "#6EC3FF", "#B79CFF"].map(
+            (color) => (
+              <span key={color} className="h-3 w-3 rounded-full" style={{ background: color }} />
+            ),
+          )}
+        </div>
+      </footer>
     </main>
   );
 }

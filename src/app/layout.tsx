@@ -59,8 +59,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${bricolage.variable} ${figtree.variable}`} suppressHydrationWarning>
       <body className="min-h-dvh antialiased">
+        {/* Respect the app theme setting before first paint; system
+            preference applies via CSS when no stored choice exists. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var keys=["tabsy-device-state-v1","tabsy-state-v1"];for(var i=0;i<keys.length;i++){var raw=localStorage.getItem(keys[i]);if(!raw)continue;var parsed=JSON.parse(raw);var state=parsed&&parsed.state?parsed.state:parsed;var theme=state&&state.profile&&state.profile.theme;if(theme==="dark"||theme==="light"){document.documentElement.setAttribute("data-theme",theme);break}}}catch(e){}})()`,
+          }}
+        />
         {children}
-        <Toaster position="bottom-center" richColors={false} toastOptions={{ style: { fontFamily: "inherit" } }} />
+        <Toaster
+          position="bottom-center"
+          richColors={false}
+          offset={{ bottom: "calc(5.75rem + env(safe-area-inset-bottom, 0px))" }}
+          mobileOffset={{ bottom: "calc(5.75rem + env(safe-area-inset-bottom, 0px))", left: "1rem", right: "1rem" }}
+          toastOptions={{ style: { fontFamily: "inherit" } }}
+        />
       </body>
     </html>
   );

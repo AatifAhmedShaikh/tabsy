@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { TabsyApp } from "@/components/app/tabsy-app";
+import { AppSkeleton } from "@/components/app/app-skeleton";
 
 export const metadata: Metadata = {
   title: "Your groups",
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function AppPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<AppSkeleton />}>
       <TabsyApp />
     </Suspense>
   );

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Logo } from "@/components/primitives";
+import { Logo, ReceiptIllustration } from "@/components/primitives";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
 import { hexFromColorKey } from "@/lib/cloud";
@@ -130,7 +130,7 @@ export function JoinClient({
         </div>
       ) : status === "invalid" ? (
         <div className="mt-10 rounded-[28px] bg-surface px-6 py-8">
-          <p className="text-[44px] leading-none" aria-hidden="true">🧾</p>
+          <ReceiptIllustration size={56} />
           <h1 className="mt-4 font-display text-[28px] font-extrabold leading-tight tracking-tight">
             This invite link is no longer valid
           </h1>

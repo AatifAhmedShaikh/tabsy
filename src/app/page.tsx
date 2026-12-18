@@ -57,8 +57,9 @@ const FACTS = [
 
 export default function LandingPage() {
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-5 sm:px-8">
-      <header className="flex items-center justify-between py-5">
+    <div>
+      <header className="sticky top-0 z-40 border-b border-line bg-page pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex w-full max-w-[1120px] items-center justify-between px-5 py-3 sm:px-8">
         <Logo size={30} />
         <nav className="flex items-center gap-2 sm:gap-3">
           <a
@@ -80,8 +81,10 @@ export default function LandingPage() {
             Start a group
           </Link>
         </nav>
+        </div>
       </header>
 
+      <div className="mx-auto w-full max-w-[1120px] px-5 sm:px-8">
       <main>
         {/* What Tabsy is */}
         <section className="grid items-center gap-12 pb-14 pt-6 sm:pt-10 lg:grid-cols-[1fr_430px] lg:gap-16">
@@ -177,9 +180,12 @@ export default function LandingPage() {
           <h2 className="font-display text-[28px] font-bold tracking-tight">
             How Tabsy works
           </h2>
-          <ol className="mt-6 grid gap-8 sm:grid-cols-2">
+          <ol className="mt-6 grid gap-4 sm:grid-cols-2">
             {STEPS.map((step, index) => (
-              <li key={step.title}>
+              <li
+                key={step.title}
+                className="rounded-[20px] border border-line bg-surface p-5 sm:p-6"
+              >
                 <span
                   className="flex h-10 w-10 items-center justify-center rounded-full bg-mango font-display text-[17px] font-extrabold text-navy"
                   aria-hidden="true"
@@ -191,14 +197,26 @@ export default function LandingPage() {
               </li>
             ))}
           </ol>
-          <div className="mt-4">
-            {FACTS.map((fact) => (
+          <h3 className="mt-12 font-display text-[22px] font-bold tracking-tight">
+            Good to know before you start
+          </h3>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {FACTS.map((fact, index) => (
               <div
                 key={fact.title}
-                className="grid gap-1.5 border-b border-line py-6 sm:grid-cols-[340px_1fr] sm:gap-10"
+                className={`rounded-[20px] p-5 sm:p-6 ${
+                  index === 0 ? "bg-navy text-white" : "text-navy"
+                }`}
+                style={index === 0 ? undefined : { background: "#FFB400" }}
               >
-                <h3 className="text-[17px] font-semibold leading-snug">{fact.title}</h3>
-                <p className="max-w-[62ch] leading-relaxed text-muted">{fact.body}</p>
+                <h4 className="text-[17px] font-semibold leading-snug">{fact.title}</h4>
+                <p
+                  className={`mt-1.5 leading-relaxed ${
+                    index === 0 ? "text-white/75" : "text-navy/75"
+                  }`}
+                >
+                  {fact.body}
+                </p>
               </div>
             ))}
           </div>
@@ -207,7 +225,7 @@ export default function LandingPage() {
         </Reveal>
 
         {/* Live demo widgets */}
-        <section id="demo" className="scroll-mt-6 border-t border-line py-12">
+        <section id="demo" className="scroll-mt-24 border-t border-line py-12">
           <Reveal>
             <h2 className="font-display text-[28px] font-bold tracking-tight">
               Try it right here
@@ -272,6 +290,7 @@ export default function LandingPage() {
         </nav>
         <p>Rates by <a className="underline" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Exchange Rate API</a></p>
       </footer>
+      </div>
       <StickyCta />
     </div>
   );
