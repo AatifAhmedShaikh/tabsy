@@ -12,6 +12,7 @@ import {
   Trash2,
   Pencil,
   Archive,
+  ArchiveRestore,
   Share2,
 } from "lucide-react";
 import {
@@ -26,14 +27,21 @@ import {
 } from "@/components/primitives";
 import { useTabsy, memberName } from "@/lib/store";
 import { haptic } from "@/lib/haptics";
-import { categoryEmoji, type Expense, type Group } from "@/lib/types";
+import { categoryEmoji, isActiveMember, type Expense, type Group } from "@/lib/types";
+import { friendlyErrorMessage } from "@/lib/cloud";
 import { formatMoney } from "@/lib/money/format";
 import { suggestSettlements, pairwiseDebts } from "@/lib/money/balances";
 import { AddExpenseSheet } from "./add-expense";
 import { SettleSheet, type SettleTarget } from "./settle";
 import { InviteSheet } from "./create-group";
 import { ContactSuggestions } from "./contacts-ui";
-import { markContactUsed } from "@/lib/contacts";
+import { PendingSettlements } from "./pending-settlements";
+import { SettleLinkSheet } from "./settle-link-sheet";
+import { ResplitSheet } from "./resplit-sheet";
+import type { Member } from "@/lib/types";
+import { GroupInsights } from "./insights";
+import { SuperlativesList, RecapShareButtons } from "./recap";
+import { duplicateName, duplicateNameMessage, markContactUsed } from "@/lib/contacts";
 
 function dayLabel(isoDate: string): string {
   const today = new Date();
@@ -56,7 +64,7 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
-type Tab = "expenses" | "balances" | "activity";
+type Tab = "expenses" | "balances" | "insights" | "activity";
 
 export function GroupView({ group, onBack }: { group: Group; onBack: () => void }) {
   const store = useTabsy();
@@ -71,8 +79,16 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
   const [addPersonOpen, setAddPersonOpen] = useState(false);
   const [personName, setPersonName] = useState("");
   const [wrapupOpen, setWrapupOpen] = useState(false);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const [showPairs, setShowPairs] = useState(false);
+  const [settleLinkFor, setSettleLinkFor] = useState<{ member: Member; amountMinor: number } | null>(null);
+  const [resplitFor, setResplitFor] = useState<Member | null>(null);
+  const [voidConfirmId, setVoidConfirmId] = useState<string | null>(null);
 
+  const archived = Boolean(group.archivedAt);
+  const activeMembers = group.members.filter(isActiveMember);
+  const inactiveMembers = group.members.filter((m) => !isActiveMember(m));
   const balances = store.balancesFor(group);
   const you = group.members.find((m) => m.isYou) ?? group.members[0]!;
   const yourNet = balances.get(you.id) ?? 0;
@@ -88,10 +104,12 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
   const pairs = pairwiseDebts(
     expenses.map((e) => ({ paidBy: e.paidByMemberId, splits: e.splits })),
     settlements
-      .filter((s) => !s.voidedAt)
+      .filter((s) => !s.voidedAt && (s.status === undefined || s.status === "confirmed"))
       .map((s) => ({ from: s.fromMemberId, to: s.toMemberId, amountMinor: s.amountMinor })),
   );
-  const allSquare = [...balances.values()].every((v) => v === 0) && expenses.length > 0;
+  const allSquare =
+    [...balances.values()].every((v) => v === 0) &&
+    expenses.length + settlements.length > 0;
 
   // ALL SQUARE celebration: buzz only on the transition into square
   // (a settlement landing), not when opening an already-square group.
@@ -145,6 +163,30 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
     });
   }
 
+  async function confirmArchive() {
+    setArchiveBusy(true);
+    const saved = await store.archiveGroup(group.id);
+    setArchiveBusy(false);
+    if (!saved) return; // store showed the error; stay in the group
+    setArchiveConfirmOpen(false);
+    haptic("toggle");
+    toast("Group archived", {
+      description: "It stays viewable from your groups, and you can unarchive it there.",
+    });
+    onBack();
+  }
+
+  async function unarchive() {
+    setArchiveBusy(true);
+    const saved = await store.unarchiveGroup(group.id);
+    setArchiveBusy(false);
+    if (!saved) return;
+    haptic("success");
+    toast.success("Group unarchived", {
+      description: "You can add expenses and settle up again.",
+    });
+  }
+
   const suggestions =
     group.type === "flat"
       ? ["Rent", "Wi-Fi", "Groceries"]
@@ -167,12 +209,14 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
             <ArrowLeft size={21} strokeWidth={1.75} />
           </button>
           <div className="flex gap-2">
-            <button
-              onClick={() => setInviteOpen(true)}
-              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-navy/15 hover:bg-navy/25 px-4 font-semibold"
-            >
-              <UserPlus size={18} strokeWidth={1.75} /> Invite
-            </button>
+            {!archived && (
+              <button
+                onClick={() => setInviteOpen(true)}
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-navy/15 hover:bg-navy/25 px-4 font-semibold"
+              >
+                <UserPlus size={18} strokeWidth={1.75} /> Invite
+              </button>
+            )}
             <button
               onClick={() => setMenuOpen(true)}
               aria-label="Group options"
@@ -183,13 +227,18 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
           </div>
         </div>
 
-        <h1 className="mt-3 font-display text-[30px] font-extrabold leading-tight tracking-tight">
+        <h1 className="mt-3 break-words font-display text-[30px] font-extrabold leading-tight tracking-tight">
           {group.emoji} {group.name}
         </h1>
+        {archived && (
+          <span className="mt-2 inline-block rounded-full bg-navy/15 px-2.5 py-1 text-[12px] font-semibold text-navy">
+            Archived · read-only
+          </span>
+        )}
         <p className="mt-4 text-sm font-medium text-navy/85">
           {yourNet === 0 ? "Your position" : yourNet > 0 ? "You're owed" : "You owe"}
         </p>
-        <p className="amount text-[52px] font-extrabold leading-[1.02]">
+        <p className="amount break-words text-[clamp(34px,11vw,52px)] font-extrabold leading-[1.02]">
           {yourNet === 0 ? "All square" : formatMoney(Math.abs(yourNet), group.currency)}
         </p>
 
@@ -200,34 +249,52 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
         )}
 
         <div className="mt-4 flex items-center justify-between gap-3">
-          <AvatarStack members={group.members} max={5} />
+          <AvatarStack members={activeMembers} max={5} />
           <span className="text-sm font-medium text-navy/85">
-            {group.members.length} {group.members.length === 1 ? "member" : "members"} · {group.currency}
+            {activeMembers.length} {activeMembers.length === 1 ? "member" : "members"} · {group.currency}
           </span>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3">
-          <button
-            onClick={() => {
-              setEditing(null);
-              setAddOpen(true);
-            }}
-            className="flex h-[52px] items-center justify-center gap-2 rounded-[14px] bg-navy font-semibold text-white transition active:translate-y-px"
-          >
-            <Plus size={20} strokeWidth={2} /> Add expense
-          </button>
-          <button
-            onClick={() => openSettle(null)}
-            className="flex h-[52px] items-center justify-center rounded-[14px] border-[1.5px] border-navy font-semibold text-navy transition active:translate-y-px"
-          >
-            Settle up
-          </button>
-        </div>
+        {archived ? (
+          <div className="mt-5">
+            <button
+              onClick={() => void unarchive()}
+              disabled={archiveBusy}
+              className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-navy font-semibold text-white transition active:translate-y-px disabled:opacity-40"
+            >
+              <ArchiveRestore size={20} strokeWidth={2} />{" "}
+              {archiveBusy ? "Unarchiving…" : "Unarchive group"}
+            </button>
+            <p className="mt-2.5 text-sm font-medium leading-relaxed text-navy/85">
+              Archived groups are read-only and aren&rsquo;t counted in
+              your Home or People totals. Unarchive to add expenses or
+              settle up.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <button
+              onClick={() => {
+                setEditing(null);
+                setAddOpen(true);
+              }}
+              className="flex h-[52px] items-center justify-center gap-2 rounded-[14px] bg-navy font-semibold text-white transition active:translate-y-px"
+            >
+              <Plus size={20} strokeWidth={2} /> Add expense
+            </button>
+            <button
+              onClick={() => openSettle(null)}
+              className="flex h-[52px] items-center justify-center rounded-[14px] border-[1.5px] border-navy font-semibold text-navy transition active:translate-y-px"
+            >
+              Settle up
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="px-5 sm:px-7">
-        <div className="flex gap-7 border-b border-line" role="tablist" aria-label="Group sections">
-          {(["expenses", "balances", "activity"] as Tab[]).map((t) => (
+        <div className="-mx-1 flex gap-3 overflow-x-auto border-b border-line px-1 [scrollbar-width:none] sm:gap-7 [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Group sections">
+          {(["expenses", "balances", "insights", "activity"] as Tab[]).map((t) => (
             <button
               key={t}
               id={`group-tab-${t}`}
@@ -235,7 +302,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
               aria-selected={tab === t}
               aria-controls={`group-panel-${t}`}
               onClick={() => { haptic("tap"); setTab(t); }}
-              className={`-mb-px min-h-11 border-b-2 px-1 py-3.5 font-semibold capitalize transition ${
+              className={`-mb-px min-h-11 shrink-0 whitespace-nowrap border-b-2 px-1 py-3.5 text-[15px] font-semibold capitalize transition sm:text-base ${
                 tab === t ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
@@ -246,7 +313,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
 
         {tab === "expenses" && (
           <div className="pb-28" role="tabpanel" id="group-panel-expenses" aria-labelledby="group-tab-expenses">
-            {group.members.length === 1 && (
+            {!archived && activeMembers.length === 1 && (
               <div className="mt-5 card rounded-[16px] px-4 py-4">
                 <p className="font-semibold">It&rsquo;s just you in here so far.</p>
                 <p className="mt-1 text-sm leading-relaxed text-muted">
@@ -263,7 +330,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
               </div>
             )}
 
-            {expenses.length === 0 ? (
+            {expenses.length === 0 && settlements.length === 0 ? (
               <div className="mt-4 space-y-3">
                 <div className="rounded-[20px] border border-dashed border-line px-5 py-6">
                   <p className="font-display text-[20px] font-bold">Expenses will stack up here</p>
@@ -273,9 +340,11 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                     {suggestions.join(", ")} are the usual starts for a{" "}
                     {group.type === "other" ? "group" : group.type}.
                   </p>
-                  <div className="mt-4">
-                    <PrimaryButton onClick={() => setAddOpen(true)}>Add the first expense</PrimaryButton>
-                  </div>
+                  {!archived && (
+                    <div className="mt-4">
+                      <PrimaryButton onClick={() => setAddOpen(true)}>Add the first expense</PrimaryButton>
+                    </div>
+                  )}
                 </div>
                 {["Who paid · split equally · amount", "Settlements show here too, once someone pays up"].map(
                   (row) => (
@@ -306,24 +375,43 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                                 {memberName(group, s.fromMemberId)} paid {s.toMemberId === you.id ? "you" : memberName(group, s.toMemberId)}
                               </span>
                               <span className="block text-[13px] text-muted">
-                                Settlement · {s.method === "upi" ? "UPI" : s.method}
-                                {s.voidedAt ? ` · voided${s.voidReason ? `: ${s.voidReason}` : ""}` : ""}
+                                Settlement · {s.method === "upi" ? "UPI" : s.method === "venmo" ? "Venmo" : s.method === "cashapp" ? "Cash App" : s.method}
+                                {s.voidedAt ? ` · voided${s.voidReason ? `: ${s.voidReason}` : ""}` : s.status === "pending" ? " · pending confirmation" : ""}
                               </span>
                             </span>
                             <span className="amount shrink-0 font-bold">{formatMoney(s.amountMinor, group.currency)}</span>
-                            {!s.voidedAt && (
-                              <button
-                                onClick={async () => {
-                                  const saved = await store.voidSettlement(s.id, "marked void from the group");
-                                  if (saved) {
-                                    haptic("error");
-                                    toast("Settlement voided", { description: "Balances have been updated." });
-                                  }
-                                }}
-                                className="shrink-0 text-sm font-semibold text-owe"
-                              >
-                                Void
-                              </button>
+                            {!archived && !s.voidedAt && (
+                              voidConfirmId === s.id ? (
+                                <span className="flex shrink-0 items-center gap-2">
+                                  <button
+                                    onClick={async () => {
+                                      setVoidConfirmId(null);
+                                      const saved = await store.voidSettlement(s.id, "marked void from the group");
+                                      if (saved) {
+                                        haptic("error");
+                                        toast("Settlement voided", { description: "Balances have been updated." });
+                                      }
+                                    }}
+                                    className="flex h-11 items-center rounded-full bg-owe px-3.5 text-sm font-semibold text-white"
+                                  >
+                                    Void it
+                                  </button>
+                                  <button
+                                    onClick={() => setVoidConfirmId(null)}
+                                    className="flex h-11 items-center px-1 text-sm font-semibold"
+                                  >
+                                    Keep
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  onClick={() => setVoidConfirmId(s.id)}
+                                  aria-label="Void this settlement"
+                                  className="flex h-11 shrink-0 items-center px-1 text-sm font-semibold text-owe"
+                                >
+                                  Void
+                                </button>
+                              )
                             )}
                           </li>
                         );
@@ -375,8 +463,9 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
 
         {tab === "balances" && (
           <div className="pb-28 pt-2" role="tabpanel" id="group-panel-balances" aria-labelledby="group-tab-balances">
+            <PendingSettlements group={group} />
             <ul className="divide-y divide-line">
-              {group.members.map((m) => {
+              {activeMembers.map((m) => {
                 const net = balances.get(m.id) ?? 0;
                 return (
                   <li key={m.id} className="flex items-center gap-3 py-3.5">
@@ -384,6 +473,24 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{m.isYou ? "You" : m.name}</span>
                       {m.placeholder && <span className="block text-[13px] text-muted">Not on Tabsy yet</span>}
+                      {!archived && !m.isYou && (
+                        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                          {m.placeholder && net < 0 && yourNet > 0 && (
+                            <button
+                              onClick={() => setSettleLinkFor({ member: m, amountMinor: Math.min(-net, yourNet) })}
+                              className="text-[13px] font-semibold underline underline-offset-2"
+                            >
+                              Send settle link
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setResplitFor(m)}
+                            className="text-[13px] font-semibold text-muted underline underline-offset-2"
+                          >
+                            Include in past expenses
+                          </button>
+                        </span>
+                      )}
                     </span>
                     <BalanceWords
                       netMinor={net}
@@ -397,12 +504,51 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
               })}
             </ul>
 
+            {inactiveMembers.length > 0 && (
+              <>
+                <h2 className="mt-8 font-display text-xl font-bold">Removed or left</h2>
+                <p className="mt-1 text-sm leading-relaxed text-muted">
+                  No longer in the group, so they can&rsquo;t be added to
+                  new expenses. Their past balances still count here.
+                </p>
+                <ul className="mt-1 divide-y divide-line">
+                  {inactiveMembers.map((m) => (
+                    <li key={m.id} className="flex items-center gap-3 py-3.5 opacity-70">
+                      <Avatar member={m} size={40} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate font-medium">{m.name}</span>
+                          <span className="rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-semibold text-muted">
+                            {m.status === "left" ? "Left" : "Removed"}
+                          </span>
+                        </span>
+                      </span>
+                      <BalanceWords
+                        netMinor={balances.get(m.id) ?? 0}
+                        currency={group.currency}
+                        perspective="them"
+                        name={m.name}
+                        className="text-right"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+
             <h2 className="mt-8 font-display text-xl font-bold">Simplest way to settle</h2>
             {plan.length === 0 ? (
               <p className="mt-2 leading-relaxed text-muted">
                 Everyone is square. Nothing needs to move.
               </p>
             ) : (
+              <>
+              {archived && (
+                <p className="mt-2 leading-relaxed text-muted">
+                  This group is archived, so settling is paused.
+                  Unarchive it to record a settlement.
+                </p>
+              )}
               <ul className="mt-2 divide-y divide-line">
                 {plan.map((t, i) => {
                   const involved = t.from === you.id || t.to === you.id;
@@ -416,7 +562,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                         </span>{" "}
                         <span className="amount font-bold">{formatMoney(t.amountMinor, group.currency)}</span>
                       </span>
-                      {t.to === you.id && debtor && !debtor.isYou && (
+                      {!archived && t.to === you.id && debtor && !debtor.isYou && (
                         <a
                           href={`https://wa.me/?text=${encodeURIComponent(nudge)}`}
                           target="_blank"
@@ -427,7 +573,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                           <MessageCircle size={19} strokeWidth={1.75} />
                         </a>
                       )}
-                      {involved && (
+                      {!archived && involved && (
                         <button
                           onClick={() =>
                             openSettle({ fromMemberId: t.from, toMemberId: t.to, amountMinor: t.amountMinor })
@@ -441,6 +587,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                   );
                 })}
               </ul>
+              </>
             )}
 
             <button
@@ -467,6 +614,13 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 </ul>
               )
             )}
+            <SuperlativesList group={group} />
+          </div>
+        )}
+
+        {tab === "insights" && (
+          <div className="pb-28 pt-5" role="tabpanel" id="group-panel-insights" aria-labelledby="group-tab-insights">
+            <GroupInsights group={group} expenses={expenses} />
           </div>
         )}
 
@@ -532,12 +686,18 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 return (
                   <li key={split.memberId} className="flex items-center gap-3 py-2.5">
                     <Avatar member={member} size={34} />
-                    <span className="flex-1 font-medium">{member.isYou ? "You" : member.name}</span>
+                    <span className="flex-1 font-medium">{memberName(group, member.id)}</span>
                     <span className="amount font-semibold">{formatMoney(split.shareMinor, group.currency)}</span>
                   </li>
                 );
               })}
             </ul>
+            {archived ? (
+              <p className="rounded-[12px] bg-surface px-4 py-3 text-sm leading-relaxed text-muted">
+                This group is archived, so expenses can&rsquo;t be edited
+                or deleted. Unarchive it to make changes.
+              </p>
+            ) : (
             <div className="grid grid-cols-2 gap-3">
               <SecondaryButton
                 onClick={() => {
@@ -554,29 +714,33 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 <Trash2 size={18} strokeWidth={1.75} /> Delete
               </button>
             </div>
+            )}
           </div>
         )}
       </Sheet>
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title={group.name}>
         <div className="space-y-1">
-          {[
-            { label: "Invite friends", icon: UserPlus, action: () => { setMenuOpen(false); setInviteOpen(true); } },
-            { label: "Add someone by name", icon: Plus, action: () => { setMenuOpen(false); setAddPersonOpen(true); } },
-            { label: "Wrap-up card", icon: Share2, action: () => { setMenuOpen(false); setWrapupOpen(true); } },
-            {
-              label: "Archive group",
-              icon: Archive,
-              action: async () => {
-                setMenuOpen(false);
-                const saved = await store.archiveGroup(group.id);
-                if (!saved) return;
-                haptic("toggle");
-                toast("Group archived", { description: "It stays viewable from your groups." });
-                onBack();
-              },
-            },
-          ].map((item) => (
+          {(archived
+            ? [
+                {
+                  label: "Unarchive group",
+                  icon: ArchiveRestore,
+                  action: () => { setMenuOpen(false); void unarchive(); },
+                },
+                { label: "Recap card", icon: Share2, action: () => { setMenuOpen(false); setWrapupOpen(true); } },
+              ]
+            : [
+                { label: "Invite friends", icon: UserPlus, action: () => { setMenuOpen(false); setInviteOpen(true); } },
+                { label: "Add someone by name", icon: Plus, action: () => { setMenuOpen(false); setAddPersonOpen(true); } },
+                { label: "Recap card", icon: Share2, action: () => { setMenuOpen(false); setWrapupOpen(true); } },
+                {
+                  label: "Archive group",
+                  icon: Archive,
+                  action: () => { setMenuOpen(false); setArchiveConfirmOpen(true); },
+                },
+              ]
+          ).map((item) => (
             <button
               key={item.label}
               onClick={item.action}
@@ -591,6 +755,43 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
             <span className="amount font-semibold text-ink">{formatMoney(totalSpent, group.currency)}</span>{" "}
             across {expenses.length} {expenses.length === 1 ? "expense" : "expenses"}.
           </p>
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={archiveConfirmOpen}
+        onClose={() => setArchiveConfirmOpen(false)}
+        title={`Archive ${group.name}?`}
+      >
+        <div className="space-y-4">
+          <p className="leading-relaxed text-muted">
+            The group becomes read-only: no new expenses, settlements or
+            invites, and its balances stop counting in your Home and
+            People totals. Everything stays viewable here, and you can
+            unarchive it any time.
+          </p>
+          {yourNet !== 0 && (
+            <p className="rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">
+              You still {yourNet > 0 ? "are owed" : "owe"}{" "}
+              {formatMoney(Math.abs(yourNet), group.currency)} in this
+              group. Archiving does not settle that — it just hides it
+              from your totals until you unarchive.
+            </p>
+          )}
+          <button
+            disabled={archiveBusy}
+            onClick={() => void confirmArchive()}
+            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-ink font-semibold text-page disabled:opacity-40"
+          >
+            <Archive size={18} strokeWidth={1.75} />{" "}
+            {archiveBusy ? "Archiving…" : "Archive group"}
+          </button>
+          <button
+            onClick={() => setArchiveConfirmOpen(false)}
+            className="flex h-12 w-full items-center justify-center font-semibold"
+          >
+            Keep it active
+          </button>
         </div>
       </Sheet>
 
@@ -612,14 +813,25 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
           />
           <ContactSuggestions
             query={personName}
-            excludeNames={group.members.map((m) => m.name)}
-            groupPeopleNames={[...new Set(store.state.groups.flatMap((g) => g.members.filter((m) => !m.isYou).map((m) => m.name)))]}
+            excludeNames={activeMembers.map((m) => m.name)}
+            groupPeopleNames={[...new Set(store.state.groups.flatMap((g) => g.members.filter((m) => !m.isYou && isActiveMember(m)).map((m) => m.name)))]}
             onPick={(picked) => setPersonName(picked)}
           />
           <PrimaryButton
             className="w-full"
             disabled={!personName.trim()}
             onClick={async () => {
+              const clash = duplicateName(
+                activeMembers.map((m) => m.name),
+                personName,
+              );
+              if (clash) {
+                haptic("error");
+                toast.error("Already in this group", {
+                  description: duplicateNameMessage(personName),
+                });
+                return;
+              }
               try {
                 const member = await store.addPlaceholder(group.id, personName.trim());
                 markContactUsed(member.name);
@@ -631,8 +843,9 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 });
               } catch (e) {
                 haptic("error");
+                console.error("[tabsy] add placeholder failed:", e);
                 toast.error("Could not add them", {
-                  description: e instanceof Error ? e.message : "Check your connection and try again.",
+                  description: friendlyErrorMessage(e, "Check your connection and try again."),
                 });
               }
             }}
@@ -642,7 +855,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
         </div>
       </Sheet>
 
-      <Sheet open={wrapupOpen} onClose={() => setWrapupOpen(false)} title="Wrap-up">
+      <Sheet open={wrapupOpen} onClose={() => setWrapupOpen(false)} title="Tabsy Recap">
         <div className="space-y-4">
           <div className="rounded-[24px] px-6 py-7 text-navy" style={{ background: group.color }}>
             <p className="font-display text-[26px] font-extrabold">
@@ -667,7 +880,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 return (
                   <div key={m.id}>
                     <div className="flex items-baseline justify-between text-sm font-medium">
-                      <span>{m.isYou ? "You" : m.name}</span>
+                      <span>{memberName(group, m.id)}</span>
                       <span>
                         paid {formatMoney(paid, group.currency)} · share {formatMoney(share, group.currency)}
                       </span>
@@ -685,6 +898,13 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 : `${plan.length} ${plan.length === 1 ? "payment settles" : "payments settle"} everything.`}
             </p>
           </div>
+          <SuperlativesList group={group} />
+          <RecapShareButtons
+            group={group}
+            totalMinor={totalSpent}
+            expenseCount={expenses.length}
+            allSquare={allSquare}
+          />
           <a
             href={`https://wa.me/?text=${encodeURIComponent(
               `${group.name}: ${formatMoney(totalSpent, group.currency)} across ${group.members.length} people. ${plan.length === 0 ? "All settled." : `${plan.length} payments settle everything.`} Tracked on Tabsy: ${typeof window !== "undefined" ? window.location.origin : ""}`,
@@ -697,6 +917,20 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
           </a>
         </div>
       </Sheet>
+
+      <SettleLinkSheet
+        group={group}
+        member={settleLinkFor?.member ?? null}
+        amountMinor={settleLinkFor?.amountMinor ?? 0}
+        open={settleLinkFor !== null}
+        onClose={() => setSettleLinkFor(null)}
+      />
+      <ResplitSheet
+        group={group}
+        member={resplitFor}
+        open={resplitFor !== null}
+        onClose={() => setResplitFor(null)}
+      />
     </div>
   );
 }

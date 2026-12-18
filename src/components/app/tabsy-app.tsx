@@ -18,6 +18,7 @@ import {
   LogOut,
   CloudUpload,
   Users,
+  Search,
 } from "lucide-react";
 import {
   Logo,
@@ -30,17 +31,21 @@ import {
   ReceiptIllustration,
 } from "@/components/primitives";
 import { TabsyProvider, useTabsy } from "@/lib/store";
-import type { Group } from "@/lib/types";
+import { isActiveMember, type Group } from "@/lib/types";
+import { friendlyErrorMessage } from "@/lib/cloud";
 import { formatMoney } from "@/lib/money/format";
 import { getCurrency } from "@/lib/money/currencies";
 import { validateVpa } from "@/lib/upi";
+import { validateCashAppTag, validateVenmoUsername } from "@/lib/payments";
 import { GroupView } from "./group-view";
 import { CreateGroupSheet, InviteSheet } from "./create-group";
 import { AddExpenseSheet } from "./add-expense";
-import { AppSkeleton } from "./app-skeleton";
+import { AppLoadError, AppSkeleton } from "./app-skeleton";
 import { PeopleView } from "./people";
+import { ExpenseSearchSheet } from "./expense-search";
 import { aggregatePeople, settleNudges } from "@/lib/people";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { CurrencyPicker } from "@/components/currency-picker";
 import {
   haptic,
   hapticsEnabled,
@@ -76,9 +81,12 @@ function Shell() {
   const [quickAddOpen, setQuickAddOpen] = useState(() => params.get("add") === "1");
   const [quickAddGroup, setQuickAddGroup] = useState<Group | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [retryingLoad, setRetryingLoad] = useState(false);
   const [mountedAt] = useState(() => Date.now());
   const hapticsOn = useSyncExternalStore(
     subscribeHaptics,
@@ -88,7 +96,8 @@ function Shell() {
 
   const { state } = store;
 
-  const mustSignIn = store.cloudConfigured && store.authChecked && store.mode === "demo";
+  const mustSignIn =
+    store.cloudConfigured && store.authChecked && !store.authError && store.mode === "demo";
   useEffect(() => {
     if (!mustSignIn) return;
     const query = params.toString();
@@ -99,6 +108,12 @@ function Shell() {
   const selectedGroup = state.groups.find((g) => g.id === selectedGroupId) ?? null;
   const lastGroup =
     state.groups.find((g) => g.id === state.lastGroupId) ?? state.groups[0] ?? null;
+  // Quick-add target: archived groups are read-only, so fall through to
+  // the most recent active group (or none -> create-group flow).
+  const quickAddTarget =
+    [selectedGroup, quickAddGroup, lastGroup, ...state.groups].find(
+      (g): g is Group => Boolean(g && !g.archivedAt),
+    ) ?? null;
 
 
   const totalsByCurrency = useMemo(() => {
@@ -116,6 +131,41 @@ function Shell() {
     return [...totals.entries()];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.groups, state.expenses, state.settlements]);
+
+  // Archived groups are deliberately EXCLUDED from Home/People totals
+  // (they are read-only), so their balances are tracked separately and
+  // called out wherever those totals appear — never silently dropped.
+  const archivedTotalsByCurrency = useMemo(() => {
+    const totals = new Map<string, { owed: number; owe: number }>();
+    for (const group of state.groups) {
+      if (!group.archivedAt) continue;
+      const you = group.members.find((m) => m.isYou);
+      if (!you) continue;
+      const net = store.balancesFor(group).get(you.id) ?? 0;
+      if (net === 0) continue;
+      const entry = totals.get(group.currency) ?? { owed: 0, owe: 0 };
+      if (net > 0) entry.owed += net;
+      if (net < 0) entry.owe += -net;
+      totals.set(group.currency, entry);
+    }
+    return [...totals.entries()];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.groups, state.expenses, state.settlements]);
+
+  const archivedNote =
+    archivedTotalsByCurrency.length > 0 ? (
+      <div className="mt-4 rounded-[16px] border border-dashed border-line px-4 py-3.5 text-sm leading-relaxed text-muted">
+        Archived groups aren&rsquo;t counted in these totals. In archived
+        groups you are still{" "}
+        {archivedTotalsByCurrency
+          .map(
+            ([currency, t]) =>
+              `${t.owed > 0 ? `owed ${formatMoney(t.owed, currency)}` : ""}${t.owed > 0 && t.owe > 0 ? " and " : ""}${t.owe > 0 ? `owing ${formatMoney(t.owe, currency)}` : ""}`,
+          )
+          .join("; ")}
+        . Open an archived group to unarchive it and settle up.
+      </div>
+    ) : null;
 
   const sortedGroups = useMemo(() => {
     const lastActivity = (group: Group) =>
@@ -168,7 +218,7 @@ function Shell() {
     }
     for (const s of store.settlementsFor(group.id)) {
       rows.push([
-        s.voidedAt ? "Settlement (voided)" : "Settlement",
+        s.voidedAt ? "Settlement (voided)" : s.status === "pending" ? "Settlement (pending confirmation)" : "Settlement",
         s.date,
         s.note ?? "",
         s.method,
@@ -199,6 +249,13 @@ function Shell() {
       <div className="flex items-center justify-between lg:hidden">
         <Logo size={28} />
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search expenses"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-surface"
+          >
+            <Search size={19} strokeWidth={1.75} />
+          </button>
           <ThemeToggle onChange={(choice) => store.updateProfile({ theme: choice })} />
           <button
             onClick={() => setCreateOpen(true)}
@@ -238,8 +295,9 @@ function Shell() {
                 for (const failure of failures) { haptic("error"); toast.error("Import incomplete", { description: failure }); }
               } catch (e) {
                 haptic("error");
+                console.error("[tabsy] device import failed:", e);
                 toast.error("Import failed", {
-                  description: e instanceof Error ? e.message : "Your device groups are untouched. Try again.",
+                  description: friendlyErrorMessage(e, "Your device groups are untouched. Try again."),
                 });
               }
             }}
@@ -275,6 +333,8 @@ function Shell() {
         )}
       </div>
 
+      {archivedNote}
+
       {settleNudge && (
         <button
           type="button"
@@ -302,12 +362,20 @@ function Shell() {
 
       <div className="mt-9 flex items-center justify-between">
         <h2 className="font-display text-xl font-bold">Groups</h2>
-        <button
-          onClick={() => setCreateOpen(true)}
-          className="hidden h-11 items-center gap-1.5 rounded-full bg-mango px-4 font-semibold text-navy lg:inline-flex"
-        >
-          <Plus size={18} strokeWidth={2.25} /> New group
-        </button>
+        <span className="hidden items-center gap-2 lg:inline-flex">
+          <button
+            onClick={() => setSearchOpen(true)}
+            className="inline-flex h-11 items-center gap-1.5 rounded-full border-[1.5px] border-ink px-4 font-semibold"
+          >
+            <Search size={17} strokeWidth={1.75} /> Search
+          </button>
+          <button
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex h-11 items-center gap-1.5 rounded-full bg-mango px-4 font-semibold text-navy"
+          >
+            <Plus size={18} strokeWidth={2.25} /> New group
+          </button>
+        </span>
       </div>
 
       {sortedGroups.length === 0 ? (
@@ -374,10 +442,10 @@ function Shell() {
                     <span className="mt-0.5 block text-[13px] leading-snug text-muted">
                       {isNew && latest
                         ? `New since your last visit · ${latest.text}`
-                        : `${group.members.length} members`}
+                        : `${group.members.filter(isActiveMember).length} members`}
                     </span>
                     <span className="mt-1.5 block">
-                      <AvatarStack members={group.members} max={4} />
+                      <AvatarStack members={group.members.filter(isActiveMember)} max={4} />
                     </span>
                   </span>
                   <BalanceWords netMinor={net} currency={group.currency} className="shrink-0 text-right text-[15px]" />
@@ -482,11 +550,53 @@ function Shell() {
             className={inputClass}
           />
           <span className="mt-1 block text-[13px] text-muted">
-            {state.profile.upiId && !validateVpa(state.profile.upiId)
-              ? "That does not look like a UPI ID yet. It usually looks like name@bank."
-              : "Only your groupmates see this, so they can pay you in one tap."}
+            {store.mode === "demo"
+              ? "Demo data uses a fake UPI ID, so no real payment can open from here."
+              : state.profile.upiId && !validateVpa(state.profile.upiId)
+                ? "That does not look like a UPI ID yet. It usually looks like name@bank."
+                : "Only your groupmates see this, so they can pay you in one tap."}
           </span>
         </label>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-muted">Venmo username</span>
+            <input
+              value={state.profile.venmoUsername}
+              onChange={(e) =>
+                store.updateProfile({ venmoUsername: e.target.value.trim().replace(/^@/, "") })
+              }
+              placeholder="your-venmo-name"
+              autoCapitalize="none"
+              autoCorrect="off"
+              maxLength={17}
+              className={inputClass}
+            />
+            <span className="mt-1 block text-[13px] text-muted">
+              {state.profile.venmoUsername && !validateVenmoUsername(state.profile.venmoUsername)
+                ? "Venmo usernames are 5–16 letters, numbers, hyphens or underscores."
+                : "For USD groups. Only your groupmates see this."}
+            </span>
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-muted">Cash App $cashtag</span>
+            <input
+              value={state.profile.cashAppTag}
+              onChange={(e) =>
+                store.updateProfile({ cashAppTag: e.target.value.trim().replace(/^\$/, "") })
+              }
+              placeholder="YourCashtag"
+              autoCapitalize="none"
+              autoCorrect="off"
+              maxLength={21}
+              className={inputClass}
+            />
+            <span className="mt-1 block text-[13px] text-muted">
+              {state.profile.cashAppTag && !validateCashAppTag(state.profile.cashAppTag)
+                ? "Cashtags are 1–20 letters, numbers or underscores, after the $."
+                : "For USD groups. Only your groupmates see this."}
+            </span>
+          </label>
+        </div>
 
         <div>
           <p className="mb-2 text-sm font-medium text-muted">Theme</p>
@@ -539,16 +649,13 @@ function Shell() {
 
         <label className="flex items-center justify-between rounded-[14px] bg-surface px-4 py-3">
           <span className="font-medium">Default currency for new groups</span>
-          <select
+          <CurrencyPicker
             value={state.profile.defaultCurrency}
-            onChange={(e) => store.updateProfile({ defaultCurrency: e.target.value })}
-            className="h-11 rounded-[10px] border border-linestrong bg-input px-3 font-semibold focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
-            aria-label="Default currency"
-          >
-            {["INR", "USD", "EUR", "GBP", "AED", "SGD"].map((code) => (
-              <option key={code} value={code}>{code}</option>
-            ))}
-          </select>
+            onChange={(code) => store.updateProfile({ defaultCurrency: code })}
+            ariaLabel="Default currency"
+            preferred={["INR"]}
+            className="h-11 max-w-[220px] rounded-[10px] border border-linestrong bg-input px-3 font-semibold focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
+          />
         </label>
       </div>
 
@@ -663,14 +770,21 @@ function Shell() {
   const main = selectedGroup ? (
     <GroupView group={selectedGroup} onBack={closeGroup} />
   ) : view === "people" ? (
-    <PeopleView
-      onOpenGroup={openGroup}
-      onQuickAdd={(group) => {
+    <>
+      {archivedNote && (
+        <div className="mx-auto w-full max-w-[760px] px-5 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-7 lg:pt-10">
+          {archivedNote}
+        </div>
+      )}
+      <PeopleView
+        onOpenGroup={openGroup}
+        onQuickAdd={(group) => {
         setQuickAddGroup(group);
         setQuickAddOpen(true);
       }}
-      onCreateGroup={() => setCreateOpen(true)}
-    />
+        onCreateGroup={() => setCreateOpen(true)}
+      />
+    </>
   ) : view === "activity" ? (
     activityContent
   ) : view === "you" ? (
@@ -679,11 +793,47 @@ function Shell() {
     homeContent
   );
 
+  const retryLoad = async () => {
+    setRetryingLoad(true);
+    try {
+      await store.retryLoad();
+    } finally {
+      setRetryingLoad(false);
+    }
+  };
+  if (store.authError) {
+    return (
+      <AppLoadError
+        title="Could not check your session"
+        message={store.authError}
+        onRetry={() => void retryLoad()}
+        retrying={retryingLoad}
+      />
+    );
+  }
   if (store.cloudConfigured && !store.authChecked) {
     return <AppSkeleton />;
   }
   if (mustSignIn) {
     return <AppSkeleton label="Taking you to sign in…" />;
+  }
+  // Returning user, first load still running: skeleton, not the
+  // first-run empty state. A failed load is its own error state.
+  if (store.mode === "cloud" && store.initialLoadStatus === "error") {
+    return (
+      <AppLoadError
+        title="Could not load your groups"
+        message={store.initialLoadError ?? "Check your connection and try again."}
+        onRetry={() => void retryLoad()}
+        retrying={retryingLoad}
+      />
+    );
+  }
+  if (
+    store.mode === "cloud" &&
+    (store.initialLoadStatus === "loading" || store.initialLoadStatus === "idle")
+  ) {
+    return <AppSkeleton />;
   }
 
   return (
@@ -810,7 +960,7 @@ function Shell() {
             <button
               onClick={() => {
                 haptic("select");
-                if (lastGroup) setQuickAddOpen(true);
+                if (quickAddTarget) setQuickAddOpen(true);
                 else setCreateOpen(true);
               }}
               aria-label="Add expense"
@@ -851,14 +1001,21 @@ function Shell() {
           setInviteGroup(group);
         }}
       />
+      <ExpenseSearchSheet
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onOpenGroup={(group) => openGroup(group)}
+      />
       <InviteSheet
         group={inviteGroup}
         open={inviteGroup !== null}
         onClose={() => setInviteGroup(null)}
       />
-      {(quickAddGroup ?? lastGroup) && (
+      {quickAddTarget && (
         <AddExpenseSheet
-          group={selectedGroup ?? quickAddGroup ?? lastGroup!}
+          group={quickAddTarget}
+          switchableGroups={state.groups.filter((g) => !g.archivedAt)}
+          onSwitchGroup={(g) => setQuickAddGroup(g)}
           open={quickAddOpen}
           onClose={() => {
             setQuickAddOpen(false);
@@ -871,19 +1028,34 @@ function Shell() {
         <div className="space-y-4">
           <p className="leading-relaxed text-muted">
             You&rsquo;ll need your username or email and your password to sign in again on this device.
-            Your groups stay safe in your account, and any groups stored
-            only on this device are untouched.
+            Your groups stay safe in your account. Synced contacts,
+            expense drafts and any groups stored only on this device are
+            cleared from this browser.
           </p>
           <button
+            disabled={signingOut}
             onClick={async () => {
-              await store.signOut();
+              setSigningOut(true);
+              const loggedOut = await store.signOut().catch((error: unknown) => {
+                console.error("[tabsy] sign-out threw:", error);
+                return false;
+              });
+              setSigningOut(false);
+              if (!loggedOut) {
+                haptic("error");
+                toast.error("Still signed in", {
+                  description:
+                    "Log out did not go through, so nothing was cleared. Check your connection and try again.",
+                });
+                return;
+              }
               setLogoutOpen(false);
               toast.success("Logged out");
               router.replace("/login");
             }}
-            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-ink font-semibold text-page"
+            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-ink font-semibold text-page disabled:opacity-40"
           >
-            <LogOut size={18} strokeWidth={1.75} /> Log out
+            <LogOut size={18} strokeWidth={1.75} /> {signingOut ? "Logging out…" : "Log out"}
           </button>
           <button
             onClick={() => setLogoutOpen(false)}
@@ -911,8 +1083,8 @@ function Shell() {
                 stay in their groups under &ldquo;Deleted user&rdquo; so
                 everyone else&rsquo;s balances don&rsquo;t break, and any
                 invite links you created stop working. This cannot be
-                undone. Groups stored only on this device are separate and
-                are not touched.
+                undone. Synced contacts, expense drafts and groups stored
+                only on this device are also cleared from this browser.
               </>
             ) : (
               <>
@@ -929,6 +1101,13 @@ function Shell() {
               </p>
             ) : null,
           )}
+          {archivedTotalsByCurrency.map(([currency, totals]) => (
+            <p key={`archived-${currency}`} className="rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">
+              Archived groups in {currency} also have open balances: owed{" "}
+              {formatMoney(totals.owed, currency)}, owing {formatMoney(totals.owe, currency)}.
+              They are not in your Home totals, but deleting does not settle them.
+            </p>
+          ))}
           {store.mode === "cloud" && (
             <label className="block">
               <span className="mb-2 block text-sm font-medium text-muted">
@@ -958,11 +1137,12 @@ function Shell() {
                 } catch (error) {
                   setDeleting(false);
                   haptic("error");
+                  console.error("[tabsy] account deletion failed:", error);
                   toast.error("Account not deleted", {
-                    description:
-                      error instanceof Error
-                        ? error.message
-                        : "Something went wrong and nothing was deleted. Try again.",
+                    description: friendlyErrorMessage(
+                      error,
+                      "Something went wrong and nothing was deleted. Try again.",
+                    ),
                   });
                   return;
                 }

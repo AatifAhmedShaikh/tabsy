@@ -8,17 +8,30 @@ import { Sheet, PrimaryButton, Avatar, Chip, inputClass } from "@/components/pri
 import { useTabsy, todayISO, memberName } from "@/lib/store";
 import {
   CATEGORIES,
+  isActiveMember,
   suggestCategory,
   type Expense,
   type Group,
   type SplitMethod,
 } from "@/lib/types";
-import { parseMoneyInput } from "@/lib/money/parse";
+import { formatMinorForInput, parseMoneyInput } from "@/lib/money/parse";
 import { formatMoney } from "@/lib/money/format";
-import { getCurrency, POPULAR_FOR_INDIA } from "@/lib/money/currencies";
-import { splitEqual, splitPercentage, splitShares } from "@/lib/money/split";
-import { convertMinor } from "@/lib/money/fx";
-import { indicativeRate } from "@/lib/fx-rates";
+import { getCurrency } from "@/lib/money/currencies";
+import { CurrencyPicker } from "@/components/currency-picker";
+import {
+  formatPercentageBps,
+  formatShareWeight,
+  parsePercentageBps,
+  parseShareWeight,
+  reduceShareWeights,
+  splitEqual,
+  splitPercentage,
+  splitShares,
+} from "@/lib/money/split";
+import { convertMinor, parseRate, rateDiffersFromMarket } from "@/lib/money/fx";
+import { formatRateForDisplay, indicativeRate } from "@/lib/fx-rates";
+import { cloudFetchLiveFxRate } from "@/lib/cloud";
+import { createClient } from "@/lib/supabase/client";
 
 interface Draft {
   amount: string;
@@ -55,11 +68,37 @@ function allocateByWeights(totalMinor: number, weights: { memberId: string; weig
   }));
 }
 
+/** Per-person split inputs seeded from an existing expense (edit + repeat). */
+function seedPerPerson(expense: Expense): Record<string, string> {
+  const seeded: Record<string, string> = {};
+  for (const split of expense.splits) {
+    if (expense.splitMethod === "percentage") {
+      const bps =
+        split.weight ??
+        (expense.amountMinor > 0
+          ? Math.round((split.shareMinor / expense.amountMinor) * 10000)
+          : 0);
+      seeded[split.memberId] = formatPercentageBps(bps);
+    } else if (expense.splitMethod === "shares") {
+      const weight = split.weight ?? 1;
+      seeded[split.memberId] =
+        weight > 1000 ? formatShareWeight(weight) : String(weight);
+    } else if (expense.splitMethod === "exact") {
+      const minor = split.weight ?? split.shareMinor;
+      seeded[split.memberId] = formatMinorForInput(minor, expense.originalCurrency);
+    }
+  }
+  return seeded;
+}
+
 export function AddExpenseSheet(props: {
   group: Group;
   open: boolean;
   onClose: () => void;
   editing?: Expense | null;
+  /** Other groups the FAB sheet can switch to (quick-add only). */
+  switchableGroups?: Group[];
+  onSwitchGroup?: (group: Group) => void;
 }) {
   if (!props.open) return null;
   return (
@@ -68,6 +107,8 @@ export function AddExpenseSheet(props: {
       group={props.group}
       onClose={props.onClose}
       editing={props.editing}
+      switchableGroups={props.switchableGroups}
+      onSwitchGroup={props.onSwitchGroup}
     />
   );
 }
@@ -85,13 +126,23 @@ function AddExpenseForm({
   group,
   onClose,
   editing,
+  switchableGroups,
+  onSwitchGroup,
 }: {
   group: Group;
   onClose: () => void;
   editing?: Expense | null;
+  switchableGroups?: Group[];
+  onSwitchGroup?: (group: Group) => void;
 }) {
-  const { addExpense, updateExpense, expensesFor } = useTabsy();
+  const { addExpense, updateExpense, expensesFor, mode } = useTabsy();
   const you = group.members.find((m) => m.isYou) ?? group.members[0]!;
+  // Removed/left members keep their history but can't join new expenses
+  // (server requires active participants). Editing keeps existing splits.
+  const activeMembers = group.members.filter(isActiveMember);
+  const pickerMembers = editing
+    ? group.members.filter((m) => isActiveMember(m) || editing.splits.some((sp) => sp.memberId === m.id) || m.id === editing.paidByMemberId)
+    : activeMembers;
 
   const [draft] = useState<Draft | null>(() => (editing ? null : readDraft(group.id)));
   // Frictionless defaults: last payer/split for this group, recent
@@ -110,27 +161,34 @@ function AddExpenseForm({
     }
   });
   const rememberedPayer =
-    remembered.payerId && group.members.some((m) => m.id === remembered.payerId)
+    remembered.payerId && activeMembers.some((m) => m.id === remembered.payerId)
       ? remembered.payerId
       : null;
   const rememberedParticipants = remembered.participantIds?.filter((id) =>
-    group.members.some((m) => m.id === id),
+    activeMembers.some((m) => m.id === id),
   );
-  const editingExponent = editing
-    ? (getCurrency(editing.originalCurrency)?.exponent ?? 2)
-    : 2;
   const [amount, setAmount] = useState(
     editing
-      ? (editing.originalAmountMinor / 10 ** editingExponent).toString()
+      ? formatMinorForInput(editing.originalAmountMinor, editing.originalCurrency)
       : (draft?.amount ?? ""),
   );
   const [currency, setCurrency] = useState(
     editing?.originalCurrency ?? draft?.currency ?? group.lastCurrencyUsed ?? group.currency,
   );
-  const [manualRate, setManualRate] = useState<string | null>(
-    editing && editing.originalCurrency !== group.currency ? editing.fxRate : null,
-  );
+  // Rate state. Editing a foreign-currency expense preserves its
+  // original rate AND source (see preservedRate below) until the user
+  // explicitly changes the currency, types their own rate, or asks for
+  // today's live rate — a description-only edit must never reclassify
+  // the rate (auto → manual) or block on how far it has drifted from
+  // today's market. manualRate is only ever a rate the user typed.
+  const [manualRate, setManualRate] = useState<string | null>(null);
+  const [rateTouched, setRateTouched] = useState(false);
   const [rateEditing, setRateEditing] = useState(false);
+  const [liveRate, setLiveRate] = useState<{
+    pair: string;
+    rate: string | null;
+    status: "live" | "unavailable";
+  } | null>(null);
   const [description, setDescription] = useState(editing?.description ?? draft?.description ?? "");
   const [pickedCategory, setPickedCategory] = useState<string | null>(editing?.category ?? null);
   const category = pickedCategory ?? suggestCategory(description) ?? "Other";
@@ -140,33 +198,14 @@ function AddExpenseForm({
       ? editing.splits.map((s) => s.memberId)
       : rememberedParticipants && rememberedParticipants.length > 0
         ? rememberedParticipants
-        : group.members.map((m) => m.id),
+        : activeMembers.map((m) => m.id),
   );
   const [date, setDate] = useState(editing?.date ?? todayISO());
   const [note, setNote] = useState(editing?.note ?? "");
   const [method, setMethod] = useState<SplitMethod>(editing?.splitMethod ?? remembered.method ?? "equal");
-  const [perPerson, setPerPerson] = useState<Record<string, string>>(() => {
-    if (!editing) return {};
-    const seeded: Record<string, string> = {};
-    for (const split of editing.splits) {
-      if (editing.splitMethod === "percentage") {
-        // weight is basis points; fall back to share proportion
-        const bps =
-          split.weight ??
-          (editing.amountMinor > 0
-            ? Math.round((split.shareMinor / editing.amountMinor) * 10000)
-            : 0);
-        seeded[split.memberId] = String(bps / 100);
-      } else if (editing.splitMethod === "shares") {
-        seeded[split.memberId] = String(split.weight ?? 1);
-      } else if (editing.splitMethod === "exact") {
-        // weight is the entered amount in the expense currency (minor units)
-        const minor = split.weight ?? split.shareMinor;
-        seeded[split.memberId] = String(minor / 10 ** editingExponent);
-      }
-    }
-    return seeded;
-  });
+  const [perPerson, setPerPerson] = useState<Record<string, string>>(() =>
+    editing ? seedPerPerson(editing) : {},
+  );
   const [expanded, setExpanded] = useState(Boolean(editing));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -194,15 +233,101 @@ function AddExpenseForm({
   }, [amount, description, currency, group.id, editing]);
 
 
-  const lockedRate = group.lockedRates?.[currency];
-  const marketRate = indicativeRate(currency, group.currency);
-  const effectiveRate =
-    currency === group.currency ? "1" : (manualRate ?? lockedRate ?? marketRate);
-  const rateSource: Expense["fxRateSource"] = manualRate
-    ? "manual"
-    : lockedRate
-      ? "group_locked"
-      : "auto";
+  // --- exchange rate -----------------------------------------------------
+  // Priority: preserved original (editing, untouched) → typed manual →
+  // group locked → live market rate from fx_rates ("auto") → indicative
+  // table ("manual", labelled for checking). The indicative rate must
+  // never go out as "auto": the server rejects auto rates more than 2%
+  // from the stored market rate, and the table drifts further than that.
+  const foreign = currency !== group.currency;
+  const ratePair = `${currency}->${group.currency}`;
+
+  // Fetch the live rate for this pair (session-cached in cloud.ts).
+  // Also fetched while editing with a preserved rate, so "use today's
+  // live rate" and the manual-deviation check have a reference.
+  useEffect(() => {
+    if (!foreign || mode !== "cloud") return;
+    let cancelled = false;
+    (async () => {
+      let rate: string | null = null;
+      try {
+        rate = await cloudFetchLiveFxRate(createClient(), currency, group.currency);
+      } catch {
+        rate = null;
+      }
+      if (!cancelled) {
+        setLiveRate({ pair: ratePair, rate, status: rate ? "live" : "unavailable" });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [foreign, mode, currency, group.currency, ratePair]);
+
+  const liveStatus: "live" | "unavailable" | "loading" =
+    !foreign || mode !== "cloud"
+      ? "unavailable"
+      : liveRate?.pair === ratePair
+        ? liveRate.status
+        : "loading";
+  const liveMarketRate =
+    liveRate?.pair === ratePair && liveRate.status === "live" ? liveRate.rate : null;
+  const indicative = foreign ? indicativeRate(currency, group.currency) : null;
+  // Best market reference for deviation checks: live if we have it,
+  // otherwise the indicative table.
+  const marketRate = liveMarketRate ?? indicative;
+  const lockedRate = foreign ? group.lockedRates?.[currency] : undefined;
+  const preservedRate =
+    editing && foreign && !rateTouched && currency === editing.originalCurrency
+      ? editing.fxRate
+      : null;
+  const usingIndicativeFallback =
+    foreign &&
+    !preservedRate &&
+    !manualRate &&
+    !lockedRate &&
+    !liveMarketRate &&
+    indicative !== null;
+  const effectiveRate = !foreign
+    ? "1"
+    : (preservedRate ?? manualRate ?? lockedRate ?? liveMarketRate ?? indicative);
+  const rateSource: Expense["fxRateSource"] = !foreign
+    ? "auto"
+    : preservedRate
+      ? (editing?.fxRateSource ?? "auto")
+      : manualRate
+        ? "manual"
+        : lockedRate
+          ? "group_locked"
+          : liveMarketRate
+            ? "auto"
+            : "manual";
+  // While the live fetch is in flight and nothing else pins the rate,
+  // saving would send the indicative fallback as manual; wait the
+  // moment it takes instead (typing a manual rate unblocks instantly).
+  const rateLoadingBlocking =
+    foreign &&
+    liveStatus === "loading" &&
+    !preservedRate &&
+    !manualRate &&
+    !lockedRate;
+  const manualRateProblem = useMemo(() => {
+    if (!manualRate) return null;
+    try {
+      if (parseRate(manualRate) === 0n) return "Enter an exchange rate above zero.";
+      return null;
+    } catch {
+      return `That rate doesn't look right. Enter a number like ${marketRate ? formatRateForDisplay(marketRate) : "88.40"} — 1 ${currency} in ${group.currency}.`;
+    }
+  }, [manualRate, marketRate, currency, group.currency]);
+  const manualDeviationExceeds = (percent: number) => {
+    if (!manualRate || !marketRate || manualRateProblem) return false;
+    try {
+      return rateDiffersFromMarket(manualRate, marketRate, percent);
+    } catch {
+      return false;
+    }
+  };
 
   const originalMinor = useMemo(() => {
     try {
@@ -223,8 +348,52 @@ function AddExpenseForm({
 
   const participants = group.members.filter((m) => participantIds.includes(m.id));
 
+  // --- split inputs, parsed exactly --------------------------------------
+  // Shares accept decimals (1.5) scaled ×1000 to integer weights, then
+  // GCD-reduced for storage (1.5:1 → 3:2). Percentages accept decimals
+  // to exact basis points (33.33% → 3333). Nothing is rounded, floored
+  // or defaulted silently: a bad entry produces a specific error naming
+  // the person, and blocks saving until fixed.
+  const splitInputs = useMemo(() => {
+    const weights = new Map<string, number>();
+    let problem: string | null = null;
+    for (const id of participantIds) {
+      const raw = perPerson[id];
+      const name = memberName(group, id);
+      try {
+        if (method === "shares") {
+          // Untouched fields show "1"; a cleared field is an error,
+          // not a silent 1.
+          weights.set(id, parseShareWeight(raw ?? "1"));
+        } else if (method === "percentage") {
+          // Blank means 0% (the placeholder says so); anything typed
+          // must parse exactly.
+          weights.set(id, raw === undefined || raw.trim() === "" ? 0 : parsePercentageBps(raw));
+        } else if (method === "exact") {
+          weights.set(
+            id,
+            raw === undefined || raw.trim() === "" ? 0 : parseMoneyInput(raw, currency),
+          );
+        }
+      } catch (e) {
+        if (!problem) {
+          problem = `${name}: ${e instanceof Error ? e.message : "check this entry."}`;
+        }
+        weights.set(id, 0);
+      }
+    }
+    // Stored weights: shares are sent GCD-reduced so they stay within
+    // the server's per-weight cap while preserving ratios exactly.
+    const storedWeights = new Map(weights);
+    if (method === "shares" && !problem && participantIds.length > 0) {
+      const reduced = reduceShareWeights(participantIds.map((id) => weights.get(id) ?? 0));
+      participantIds.forEach((id, i) => storedWeights.set(id, reduced[i]!));
+    }
+    return { weights, storedWeights, problem };
+  }, [method, participantIds, perPerson, currency, group]);
+
   const splitPreview = useMemo(() => {
-    if (!convertedMinor || participants.length === 0) return null;
+    if (!convertedMinor || participants.length === 0 || splitInputs.problem) return null;
     try {
       if (method === "equal") return splitEqual(convertedMinor, participantIds);
       if (method === "shares") {
@@ -232,7 +401,7 @@ function AddExpenseForm({
           convertedMinor,
           participantIds.map((id) => ({
             memberId: id,
-            weight: Math.max(0, parseInt(perPerson[id] ?? "1", 10) || 0),
+            weight: splitInputs.storedWeights.get(id) ?? 0,
           })),
         );
       }
@@ -241,67 +410,69 @@ function AddExpenseForm({
           convertedMinor,
           participantIds.map((id) => ({
             memberId: id,
-            bps: Math.round((parseFloat(perPerson[id] ?? "0") || 0) * 100),
+            bps: splitInputs.weights.get(id) ?? 0,
           })),
         );
       }
       // exact: entered in the expense currency, allocated over converted total
-      const weights = participantIds.map((id) => {
-        let minor = 0;
-        try {
-          minor = perPerson[id] ? (parseMoneyInput(perPerson[id]!, currency) ?? 0) : 0;
-        } catch {
-          minor = 0;
-        }
-        return { memberId: id, weight: minor };
-      });
-      return allocateByWeights(convertedMinor, weights);
+      return allocateByWeights(
+        convertedMinor,
+        participantIds.map((id) => ({
+          memberId: id,
+          weight: splitInputs.weights.get(id) ?? 0,
+        })),
+      );
     } catch {
       return null;
     }
-  }, [convertedMinor, method, participantIds, perPerson, currency, participants.length]);
+  }, [convertedMinor, method, participantIds, splitInputs, participants.length]);
 
-  const exactEnteredMinor = useMemo(() => {
-    if (method !== "exact") return 0;
-    return participantIds.reduce((sum, id) => {
-      try {
-        return sum + (perPerson[id] ? (parseMoneyInput(perPerson[id]!, currency) ?? 0) : 0);
-      } catch {
-        return sum;
-      }
-    }, 0);
-  }, [method, participantIds, perPerson, currency]);
+  const exactEnteredMinor = useMemo(
+    () =>
+      method === "exact"
+        ? participantIds.reduce((sum, id) => sum + (splitInputs.weights.get(id) ?? 0), 0)
+        : 0,
+    [method, participantIds, splitInputs],
+  );
 
-  const percentTotal = useMemo(
+  const percentTotalBps = useMemo(
     () =>
       method === "percentage"
-        ? participantIds.reduce((sum, id) => sum + (parseFloat(perPerson[id] ?? "0") || 0), 0)
+        ? participantIds.reduce((sum, id) => sum + (splitInputs.weights.get(id) ?? 0), 0)
         : 0,
-    [method, participantIds, perPerson],
+    [method, participantIds, splitInputs],
   );
 
   function validate(): string | null {
     if (!originalMinor || originalMinor <= 0) return "Enter an amount above zero.";
-    if (convertedMinor === null) return "Enter a rate to save this expense.";
+    if (manualRateProblem) return manualRateProblem;
+    if (rateLoadingBlocking)
+      return "Still fetching the live exchange rate — give it a moment, or enter your own rate.";
+    if (convertedMinor === null)
+      return `Enter a rate to save this expense: how many ${group.currency} is 1 ${currency} worth?`;
     if (convertedMinor <= 0)
       return `That converts to less than the smallest ${group.currency} amount. Increase the amount or check the rate.`;
-    if (manualRate && marketRate) {
-      const deviation = Math.abs(Number(manualRate) / Number(marketRate) - 1);
-      if (!Number.isFinite(deviation) || deviation > 0.25)
-        return "That rate is more than 25% away from the market rate, so it cannot be saved. Check the rate and try again.";
-    }
+    // A typed manual rate more than 25% from the market reference is
+    // rejected by the server too; say so here first. A preserved
+    // original rate is never deviation-checked: editing a description
+    // must not block because the market moved since the expense.
+    if (manualDeviationExceeds(25))
+      return "That rate is more than 25% away from the market rate, so it cannot be saved. Check the rate and try again.";
     if (convertedMinor > 10_000_000 * 10 ** (getCurrency(group.currency)?.exponent ?? 2))
       return "That amount is above the limit for one expense.";
     if (!description.trim()) return "Add a short description, like “Groceries”.";
     if (participantIds.length === 0) return "Pick at least one person to split with.";
     if (participantIds.length === 1 && participantIds[0] === payerId)
       return "Only the payer is in this split, so nobody owes anything. Add someone else.";
+    if (splitInputs.problem) return splitInputs.problem;
     if (method === "exact" && exactEnteredMinor !== originalMinor)
       return `The shares add up to ${formatMoney(exactEnteredMinor, currency, { showCode: currency !== group.currency })}, but the expense is ${formatMoney(originalMinor, currency, { showCode: currency !== group.currency })}.`;
-    if (method === "percentage" && Math.round(percentTotal * 100) !== 10000)
-      return `Percentages add up to ${percentTotal.toFixed(2)}%. They need to make 100%.`;
-    if (method === "shares" && participantIds.some((id) => (parseInt(perPerson[id] ?? "1", 10) || 0) <= 0))
-      return "Everyone in a shares split needs at least 1 share.";
+    if (method === "percentage" && percentTotalBps !== 10000) {
+      const diffBps = Math.abs(10000 - percentTotalBps);
+      return percentTotalBps < 10000
+        ? `Percentages add up to ${formatPercentageBps(percentTotalBps)}%. Add ${formatPercentageBps(diffBps)}% more to reach 100%.`
+        : `Percentages add up to ${formatPercentageBps(percentTotalBps)}%. Remove ${formatPercentageBps(diffBps)}% to reach 100%.`;
+    }
     if (!splitPreview) return "Check the split amounts and try again.";
     return null;
   }
@@ -327,22 +498,10 @@ function AddExpenseForm({
       splits: splitPreview!.map((s) => ({
         memberId: s.memberId,
         shareMinor: s.shareMinor,
+        // Exact parsed weights: basis points (percentage), GCD-reduced
+        // scaled shares (shares), entered minor units (exact).
         weight:
-          method === "percentage"
-            ? Math.round((parseFloat(perPerson[s.memberId] ?? "0") || 0) * 100)
-            : method === "shares"
-              ? parseInt(perPerson[s.memberId] ?? "1", 10) || 1
-              : method === "exact"
-                ? (() => {
-                    try {
-                      return perPerson[s.memberId]
-                        ? parseMoneyInput(perPerson[s.memberId]!, currency)
-                        : 0;
-                    } catch {
-                      return 0;
-                    }
-                  })()
-                : null,
+          method === "equal" ? null : (splitInputs.storedWeights.get(s.memberId) ?? 0),
       })),
       splitMethod: method,
       date,
@@ -376,38 +535,73 @@ function AddExpenseForm({
     }
   }
 
-  const currencyOptions = useMemo(() => {
-    const recent = group.lastCurrencyUsed ? [group.lastCurrencyUsed] : [];
-    const list = [group.currency, ...recent, ...POPULAR_FOR_INDIA];
-    return [...new Set(list)];
-  }, [group.currency, group.lastCurrencyUsed]);
 
-  const rateDeviation =
-    manualRate && marketRate
-      ? Math.abs(Number(manualRate) / Number(marketRate) - 1)
-      : 0;
+  const rateLabel = preservedRate
+    ? rateSource === "group_locked"
+      ? "the original rate (this group's locked rate)"
+      : rateSource === "manual"
+        ? "the original rate (your rate)"
+        : "the original rate (market rate when added)"
+    : manualRate
+      ? "your rate"
+      : lockedRate
+        ? "this group's locked rate"
+        : liveMarketRate
+          ? "live market rate"
+          : "indicative rate — check it";
+  // The rate editor is always reachable when currencies differ, even
+  // when no live or indicative rate exists for the pair.
+  const showRateEditor = rateEditing || !effectiveRate;
 
   return (
-    <Sheet open onClose={onClose} title={editing ? "Edit expense" : "Add expense"}>
+    <Sheet
+      open
+      onClose={onClose}
+      title={
+        editing
+          ? `Edit expense · ${group.name}`
+          : `Add expense · ${group.emoji} ${group.name}`
+      }
+    >
       <div className="space-y-4">
-        <div>
-          <div className="flex items-stretch gap-2">
-            <label className="sr-only" htmlFor="exp-currency">Currency</label>
+        {!editing && switchableGroups && switchableGroups.length > 1 && onSwitchGroup && (
+          <label className="flex items-center justify-between gap-3 rounded-[14px] bg-surface2 px-4 py-2.5">
+            <span className="text-sm font-medium text-muted">Group</span>
             <select
-              id="exp-currency"
-              value={currency}
+              value={group.id}
+              aria-label="Group for this expense"
               onChange={(e) => {
-                setCurrency(e.target.value);
-                setManualRate(null);
+                const next = switchableGroups.find((g) => g.id === e.target.value);
+                if (next) onSwitchGroup(next);
               }}
-              className="h-[64px] shrink-0 rounded-[14px] border border-linestrong bg-surface2 px-3 font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
+              className="h-11 min-w-0 max-w-[240px] rounded-[10px] border border-linestrong bg-input px-3 font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
             >
-              {currencyOptions.map((code) => (
-                <option key={code} value={code}>
-                  {code}
+              {switchableGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.emoji} {g.name}
                 </option>
               ))}
             </select>
+          </label>
+        )}
+        <div>
+          <div className="flex items-stretch gap-2">
+            <label className="sr-only" htmlFor="exp-currency">Currency</label>
+            <CurrencyPicker
+              id="exp-currency"
+              value={currency}
+              ariaLabel="Currency"
+              preferred={[group.currency, ...(group.lastCurrencyUsed ? [group.lastCurrencyUsed] : [])]}
+              onChange={(code) => {
+                // Changing currency explicitly re-sources the rate for
+                // the new pair (live/locked/indicative/manual).
+                setCurrency(code);
+                setManualRate(null);
+                setRateTouched(true);
+                setRateEditing(false);
+              }}
+              className="h-[64px] w-[132px] shrink-0 rounded-[14px] border border-linestrong bg-surface2 px-3 font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
+            />
             <div className="relative flex-1">
               <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-xl font-semibold text-muted">
                 {getCurrency(currency)?.symbol ?? currency}
@@ -424,59 +618,97 @@ function AddExpenseForm({
             </div>
           </div>
 
-          {currency !== group.currency && (
+          {foreign && (
             <div className="mt-2 text-sm text-muted">
-              {convertedMinor !== null && effectiveRate ? (
+              {effectiveRate ? (
                 <>
-                  ≈{" "}
-                  <span className="amount font-semibold text-ink">
-                    {formatMoney(convertedMinor, group.currency)}
-                  </span>{" "}
-                  at 1 {currency} = {effectiveRate} {group.currency}
-                  {rateSource === "group_locked"
-                    ? ", this group's locked rate"
-                    : rateSource === "manual"
-                      ? ", your rate"
-                      : ", indicative rate"}
-                  .{" "}
+                  {convertedMinor !== null && (
+                    <>
+                      ≈{" "}
+                      <span className="amount font-semibold text-ink">
+                        {formatMoney(convertedMinor, group.currency)}
+                      </span>{" "}
+                    </>
+                  )}
+                  at 1 {currency} = {formatRateForDisplay(effectiveRate)} {group.currency},{" "}
+                  {rateLabel}.{" "}
                   <button
                     type="button"
                     className="font-medium text-ink underline underline-offset-2"
                     onClick={() => setRateEditing((v) => !v)}
                   >
-                    {rateEditing ? "Hide rate" : "Use a different rate"}
+                    {showRateEditor ? "Hide rate" : "Use a different rate"}
                   </button>
                 </>
               ) : (
-                "No rate available for this currency. Enter a rate to save."
+                <>
+                  No rate available for {currency} yet. Enter a rate below to save this
+                  expense.
+                </>
               )}
-              {rateEditing && (
-                <div className="mt-2 flex items-center gap-2">
+              {liveStatus === "loading" && !preservedRate && !manualRate && !lockedRate && (
+                <p className="mt-1.5">Fetching the live exchange rate…</p>
+              )}
+              {usingIndicativeFallback && liveStatus !== "loading" && (
+                <p className="mt-1.5 font-medium text-owe">
+                  No live rate is available right now, so this is an indicative rate — check
+                  it against what you actually paid before saving. It will be saved as your
+                  rate, and it can&apos;t be more than 25% away from the market rate.
+                </p>
+              )}
+              {showRateEditor && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span>1 {currency} =</span>
                   <input
                     value={manualRate ?? effectiveRate ?? ""}
-                    onChange={(e) => setManualRate(e.target.value.replace(/[^0-9.]/g, ""))}
+                    onChange={(e) => {
+                      setManualRate(e.target.value);
+                      setRateTouched(true);
+                    }}
                     inputMode="decimal"
+                    placeholder={marketRate ? formatRateForDisplay(marketRate) : "0.00"}
                     aria-label={`Rate from ${currency} to ${group.currency}`}
-                    className="h-11 w-32 rounded-[10px] border border-linestrong bg-input px-3 text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
+                    className="h-11 w-36 rounded-[10px] border border-linestrong bg-input px-3 text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
                   />
                   <span>{group.currency}</span>
-                  {manualRate && (
+                  {manualRate !== null && (
                     <button
                       type="button"
                       className="font-medium text-ink underline underline-offset-2"
-                      onClick={() => setManualRate(null)}
+                      onClick={() => {
+                        setManualRate(null);
+                        // Reset returns to the default for this expense:
+                        // the preserved original when editing, otherwise
+                        // locked/live/indicative.
+                        setRateTouched(
+                          !(editing && currency === editing.originalCurrency),
+                        );
+                      }}
                     >
                       Reset
                     </button>
                   )}
+                  {preservedRate && (
+                    <button
+                      type="button"
+                      className="font-medium text-ink underline underline-offset-2"
+                      onClick={() => {
+                        setManualRate(null);
+                        setRateTouched(true);
+                      }}
+                    >
+                      Use today&apos;s live rate instead
+                    </button>
+                  )}
                 </div>
               )}
-              {rateDeviation > 0.25 ? (
+              {manualRateProblem ? (
+                <p className="mt-1.5 font-medium text-owe">{manualRateProblem}</p>
+              ) : manualDeviationExceeds(25) ? (
                 <p className="mt-1.5 font-medium text-owe">
                   That rate is more than 25% away from the market rate, so this expense cannot be saved with it.
                 </p>
-              ) : rateDeviation > 0.2 ? (
+              ) : manualDeviationExceeds(20) ? (
                 <p className="mt-1.5 font-medium text-owe">
                   That rate is more than 20% away from the market rate. Double-check it before saving.
                 </p>
@@ -499,14 +731,24 @@ function AddExpenseForm({
             type="button"
             onClick={() => {
               haptic("select");
-              const exp = getCurrency(lastExpense.originalCurrency)?.exponent ?? 2;
-              setAmount((lastExpense.originalAmountMinor / 10 ** exp).toString());
+              setAmount(
+                formatMinorForInput(
+                  lastExpense.originalAmountMinor,
+                  lastExpense.originalCurrency,
+                ),
+              );
               setCurrency(lastExpense.originalCurrency);
+              setManualRate(null);
+              setRateTouched(false);
               setDescription(lastExpense.description);
               setPickedCategory(lastExpense.category);
               setPayerId(lastExpense.paidByMemberId);
               setParticipantIds(lastExpense.splits.map((s) => s.memberId));
               setMethod(lastExpense.splitMethod);
+              // Preserve the split itself, not just its method:
+              // shares/percentage/exact weights carry over.
+              setPerPerson(seedPerPerson(lastExpense));
+              setExpanded(lastExpense.splitMethod !== "equal");
             }}
             className="flex w-full items-center justify-between rounded-[14px] bg-surface2 px-4 py-3 text-left"
           >
@@ -575,7 +817,7 @@ function AddExpenseForm({
             <div>
               <p className="mb-2 text-sm font-medium text-muted">Paid by</p>
               <div className="flex flex-wrap gap-2">
-                {group.members.map((m) => (
+                {pickerMembers.map((m) => (
                   <button
                     key={m.id}
                     type="button"
@@ -598,7 +840,7 @@ function AddExpenseForm({
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-sm font-medium text-muted">Split among</p>
                 <span className="flex gap-3 text-sm font-medium">
-                  <button type="button" className="inline-flex h-11 items-center px-1 font-semibold underline underline-offset-2" onClick={() => setParticipantIds(group.members.map((m) => m.id))}>
+                  <button type="button" className="inline-flex h-11 items-center px-1 font-semibold underline underline-offset-2" onClick={() => setParticipantIds(activeMembers.map((m) => m.id))}>
                     Select all
                   </button>
                   <button type="button" className="inline-flex h-11 items-center px-1 font-semibold underline underline-offset-2" onClick={() => setParticipantIds([])}>
@@ -607,7 +849,7 @@ function AddExpenseForm({
                 </span>
               </div>
               <ul className="divide-y divide-line">
-                {group.members.map((m) => {
+                {pickerMembers.map((m) => {
                   const included = participantIds.includes(m.id);
                   const share = splitPreview?.find((s) => s.memberId === m.id)?.shareMinor;
                   return (
@@ -640,9 +882,12 @@ function AddExpenseForm({
                           <input
                             value={perPerson[m.id] ?? (method === "shares" ? "1" : "")}
                             onChange={(e) =>
+                              // Keep exactly what was typed; parsing is
+                              // exact and errors are specific, so nothing
+                              // is silently stripped or rounded.
                               setPerPerson((prev) => ({
                                 ...prev,
-                                [m.id]: e.target.value.replace(/[^0-9.]/g, ""),
+                                [m.id]: e.target.value,
                               }))
                             }
                             inputMode="decimal"
@@ -671,9 +916,24 @@ function AddExpenseForm({
                     : `${formatMoney(Math.abs(originalMinor - exactEnteredMinor), currency, { showCode: true })} ${exactEnteredMinor < originalMinor ? "left to assign" : "over the total"}.`}
                 </p>
               )}
-              {method === "percentage" && (
+              {method === "percentage" && !splitInputs.problem && (
                 <p className="mt-2 text-sm text-muted">
-                  Total so far: {percentTotal.toFixed(2)}% of 100%.
+                  Total so far: {formatPercentageBps(percentTotalBps)}% of 100%.
+                  {percentTotalBps < 10000 &&
+                    ` Add ${formatPercentageBps(10000 - percentTotalBps)}% more.`}
+                  {percentTotalBps > 10000 &&
+                    ` Remove ${formatPercentageBps(percentTotalBps - 10000)}%.`}
+                </p>
+              )}
+              {method === "shares" && !splitInputs.problem && (
+                <p className="mt-2 text-sm text-muted">
+                  Shares can be decimals — 1.5 for a couple plus a child, 0.5 for a
+                  half share.
+                </p>
+              )}
+              {splitInputs.problem && (
+                <p role="alert" className="mt-2 text-sm font-medium text-owe">
+                  {splitInputs.problem}
                 </p>
               )}
             </div>
@@ -731,7 +991,13 @@ function AddExpenseForm({
         <PrimaryButton
           onClick={save}
           className="w-full"
-          disabled={saving || !originalMinor || originalMinor <= 0 || !description.trim()}
+          disabled={
+            saving ||
+            rateLoadingBlocking ||
+            !originalMinor ||
+            originalMinor <= 0 ||
+            !description.trim()
+          }
         >
           {saving ? "Saving…" : editing ? "Save changes" : "Add expense"}
           {convertedMinor !== null && convertedMinor > 0
