@@ -567,11 +567,17 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
           <PrimaryButton
             className="w-full"
             disabled={!personName.trim()}
-            onClick={() => {
-              const member = store.addPlaceholder(group.id, personName.trim());
-              setPersonName("");
-              setAddPersonOpen(false);
-              toast.success(`${member.name} added`, { description: "Not on Tabsy yet. Nudge them with an invite link." });
+            onClick={async () => {
+              try {
+                const member = await store.addPlaceholder(group.id, personName.trim());
+                setPersonName("");
+                setAddPersonOpen(false);
+                toast.success(`${member.name} added`, { description: "Not on Tabsy yet. Nudge them with an invite link." });
+              } catch (e) {
+                toast.error("Could not add them", {
+                  description: e instanceof Error ? e.message : "Check your connection and try again.",
+                });
+              }
             }}
           >
             Add to {group.name}

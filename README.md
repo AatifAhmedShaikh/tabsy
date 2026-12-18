@@ -37,17 +37,20 @@ you paid, and you confirm.
 - **Installable.** Tabsy is a PWA. Add it to your home screen and long-press
   for "Add expense".
 
-Sign-in will be Google or a 6-digit email code. No passwords.
+Sign-in is Google or a 6-digit email code. No passwords.
 
 ## Status
 
-The product UI, money engine and database are built. Until a Supabase
-project is connected (see [docs/SETUP.md](docs/SETUP.md)), the deployed app
-runs in local-first demo mode: groups live in your browser with realistic
-seed data, and every flow — expenses, splits, currency conversion, settling,
-invites, wrap-up — works end to end on one device. The Postgres schema,
-RLS policies and RPCs in `supabase/migrations` are ready to apply; wiring
-auth and sync is the next milestone.
+The product UI, money engine, database, auth and sync are built. With a
+Supabase project connected (see [docs/SETUP.md](docs/SETUP.md)), signing in
+— Google or a 6-digit email code, no password — switches the app from demo
+data to your real groups: every read is RLS-scoped to your memberships and
+every write goes through the Postgres RPCs in `supabase/migrations`.
+Signed out (or with no Supabase keys configured), the app runs in
+local-first demo mode: groups live in your browser with realistic seed
+data, clearly labelled, and every flow — expenses, splits, currency
+conversion, settling, invites, wrap-up — works end to end on one device.
+Demo groups are never uploaded to an account.
 
 ## Stack
 

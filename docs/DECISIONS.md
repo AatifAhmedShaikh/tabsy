@@ -148,3 +148,19 @@ win over features (6), which win over design (8) and growth loops (6.12).
    public data, and it keeps debugging simple), while the app itself uses
    the RPC. If strictness is preferred, drop the `fx_rates_select` policy —
    nothing else depends on it.
+
+9. **Auth/sync wiring: one store, two modes.** The demo store and the cloud
+   account share the same `TabsyState` shape and component tree. Signed out
+   (or unconfigured) the store is localStorage + seed data, labelled as a
+   demo; signing in swaps the whole state for RLS-scoped rows fetched by
+   `src/lib/cloud.ts` — demo groups are never uploaded or merged. Cloud
+   writes apply optimistically, call the RPC, then refetch so ids, expense
+   versions and activity are server truth; a failed write rolls back to the
+   pre-write snapshot and toasts the server's message. Group creation and
+   placeholder adds wait for the real row instead of using a temporary id,
+   because the caller opens the group/invite sheet immediately. Profile
+   edits coalesce (800 ms debounce) into one `update_profile` call, and an
+   in-progress UPI ID is held back until it passes validation. Invite
+   previews expose no member names to anonymous callers (by design in the
+   RPC), so placeholder claiming from the join page is not offered; a
+   joiner gets a fresh membership and the group merges history afterwards.

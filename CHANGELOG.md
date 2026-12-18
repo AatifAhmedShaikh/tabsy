@@ -9,6 +9,15 @@ release ships.
 
 ### Added
 
+- Auth and cloud sync: sign-in sheet (6-digit email OTP and Google OAuth),
+  session tracking in the store, and a cloud data layer (`src/lib/cloud.ts`)
+  that maps RLS-scoped Supabase rows onto the existing app state and sends
+  every mutation through the RPCs with optimistic apply, refetch, and
+  rollback-with-toast on failure. Signed out stays a clearly labelled demo;
+  signed in shows only the account's real groups. Invite links are real
+  `create_invitation` tokens in cloud mode, and `/join/[token]` resolves
+  `get_invitation_preview`, prompts for sign-in, and accepts the invitation.
+
 - Initial database schema (`supabase/migrations/0001_initial_schema.sql`):
   profiles, groups, group members (including placeholders without accounts),
   expenses and splits, settlements, currencies, FX rates and group-locked trip

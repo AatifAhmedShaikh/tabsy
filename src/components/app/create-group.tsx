@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Check, MessageCircle, Share2, X } from "lucide-react";
 import { Sheet, PrimaryButton, Avatar, Chip, inputClass } from "@/components/primitives";
@@ -62,7 +62,9 @@ function CreateGroupForm({
     setError(null);
   }
 
-  function create() {
+  const [creating, setCreating] = useState(false);
+
+  async function create() {
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Give the group a name, like “Flat 402” or “Goa Trip”.");
@@ -73,15 +75,26 @@ function CreateGroupForm({
       return;
     }
     const pending = nameInput.trim();
-    const group = createGroup({
-      name: trimmed,
-      emoji,
-      color,
-      type,
-      currency,
-      placeholderNames: pending ? [...names, pending] : names,
-    });
-    onCreated(group);
+    setCreating(true);
+    try {
+      const group = await createGroup({
+        name: trimmed,
+        emoji,
+        color,
+        type,
+        currency,
+        placeholderNames: pending ? [...names, pending] : names,
+      });
+      onCreated(group);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? `Group not created: ${e.message}`
+          : "Group not created. Check your connection and try again.",
+      );
+    } finally {
+      setCreating(false);
+    }
   }
 
   return (
@@ -229,8 +242,8 @@ function CreateGroupForm({
           <p role="alert" className="rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">{error}</p>
         )}
 
-        <PrimaryButton onClick={create} className="w-full">
-          Create group
+        <PrimaryButton onClick={() => void create()} className="w-full" disabled={creating}>
+          {creating ? "Creating…" : "Create group"}
         </PrimaryButton>
       </div>
     </Sheet>
@@ -246,7 +259,19 @@ export function InviteSheet({
   open: boolean;
   onClose: () => void;
 }) {
+  const { mode, createInviteLink } = useTabsy();
+  const [openCount, setOpenCount] = useState(0);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpenCount((c) => c + 1);
+  }
   const [copied, setCopied] = useState(false);
+  const [cloudInvite, setCloudInvite] = useState<{
+    key: string;
+    link: string | null;
+    error: string | null;
+  }>({ key: "", link: null, error: null });
   const token = useMemo(() => {
     if (!open || !group) return "";
     const bytes = new Uint8Array(18);
@@ -259,9 +284,38 @@ export function InviteSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, group?.id]);
 
+  const groupId = group?.id;
+  const inviteKey = open && groupId ? `${groupId}:${openCount}` : "";
+  useEffect(() => {
+    if (!inviteKey || !groupId || mode !== "cloud") return;
+    let cancelled = false;
+    createInviteLink(groupId)
+      .then((link) => {
+        if (!cancelled) setCloudInvite({ key: inviteKey, link, error: null });
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          setCloudInvite({
+            key: inviteKey,
+            link: null,
+            error: e instanceof Error ? e.message : "Could not create an invite link. Try again.",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // fresh link every time the sheet opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inviteKey, groupId, mode]);
+  const cloudLink = cloudInvite.key === inviteKey ? cloudInvite.link : null;
+  const linkError = cloudInvite.key === inviteKey ? cloudInvite.error : null;
+
   if (!group) return null;
   const origin = typeof window !== "undefined" ? window.location.origin : "https://tabsy.vercel.app";
-  const link = `${origin}/join/${token}?g=${encodeURIComponent(group.name)}&e=${encodeURIComponent(group.emoji)}&c=${encodeURIComponent(group.color)}&n=${group.members.length}`;
+  const demoLink = `${origin}/join/${token}?g=${encodeURIComponent(group.name)}&e=${encodeURIComponent(group.emoji)}&c=${encodeURIComponent(group.color)}&n=${group.members.length}`;
+  const link = mode === "cloud" ? (cloudLink ?? "") : demoLink;
+  const linkReady = link.length > 0;
   const message = `Join ${group.name} on Tabsy so we can split costs: ${link}`;
   const placeholders = group.members.filter((m) => m.placeholder);
 
@@ -276,7 +330,8 @@ export function InviteSheet({
         </div>
 
         <a
-          href={`https://wa.me/?text=${encodeURIComponent(message)}`}
+          href={linkReady ? `https://wa.me/?text=${encodeURIComponent(message)}` : undefined}
+          aria-disabled={!linkReady}
           target="_blank"
           rel="noreferrer"
           className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-mango font-semibold text-navy transition active:translate-y-px"
@@ -287,7 +342,8 @@ export function InviteSheet({
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            className="flex h-12 items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink font-semibold"
+            className="flex h-12 items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink font-semibold disabled:opacity-50"
+            disabled={!linkReady}
             onClick={async () => {
               if (navigator.share) {
                 await navigator.share({ title: `Join ${group.name} on Tabsy`, text: message, url: link }).catch(() => {});
@@ -301,7 +357,8 @@ export function InviteSheet({
           </button>
           <button
             type="button"
-            className="flex h-12 items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink font-semibold"
+            className="flex h-12 items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink font-semibold disabled:opacity-50"
+            disabled={!linkReady}
             onClick={async () => {
               await navigator.clipboard.writeText(link);
               setCopied(true);
@@ -312,7 +369,15 @@ export function InviteSheet({
             {copied ? "Copied" : "Copy link"}
           </button>
         </div>
-        <p className="break-all rounded-[12px] bg-surface2 px-3.5 py-2.5 text-[13px] text-muted">{link}</p>
+        {linkError ? (
+          <p role="alert" className="rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">
+            Invite link not created: {linkError}
+          </p>
+        ) : (
+          <p className="break-all rounded-[12px] bg-surface2 px-3.5 py-2.5 text-[13px] text-muted">
+            {linkReady ? link : "Creating your invite link…"}
+          </p>
+        )}
         <p className="text-sm text-muted">
           Links expire in 7 days and can be used 25 times. A fresh link is made each time you share.
         </p>
