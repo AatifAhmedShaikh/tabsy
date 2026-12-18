@@ -133,7 +133,7 @@ const Ctx = createContext<Store | null>(null);
 
 function emptyCloudState(): TabsyState {
   return {
-    profile: { name: "", upiId: "", defaultCurrency: "INR", theme: "system" },
+    profile: { name: "", username: null, upiId: "", defaultCurrency: "INR", theme: "system" },
     groups: [],
     expenses: [],
     settlements: [],

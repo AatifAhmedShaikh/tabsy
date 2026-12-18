@@ -85,6 +85,8 @@ export interface Group {
 
 export interface Profile {
   name: string;
+  /** Login handle (@username); null for pre-username accounts and demo. */
+  username?: string | null;
   upiId: string;
   defaultCurrency: string;
   theme: "system" | "light" | "dark";
