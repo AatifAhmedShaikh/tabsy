@@ -174,10 +174,28 @@ export function seedState(): TabsyState {
       recordedByMemberId: "you",
       createdAt: isoDaysAgo(2, 15),
     },
+    {
+      // Pending: Meera says she paid you; it does not count in balances
+      // until you confirm it in the Balances tab.
+      id: id("set"),
+      groupId: flat.id,
+      fromMemberId: "meera",
+      toMemberId: "you",
+      amountMinor: 61200,
+      originalAmountMinor: 61200,
+      originalCurrency: "INR",
+      fxRate: "1",
+      method: "upi",
+      note: "Blinkit share",
+      status: "pending",
+      date: daysAgo(0),
+      recordedByMemberId: "meera",
+      createdAt: isoDaysAgo(0, 9),
+    },
   ];
 
   return {
-    profile: { name: "You", username: null, upiId: "you@demo.invalid", defaultCurrency: "INR", theme: "system" },
+    profile: { name: "You", username: null, upiId: "you@demo.invalid", venmoUsername: "", cashAppTag: "", defaultCurrency: "INR", theme: "system" },
     groups: [flat, goa, dubai],
     expenses,
     settlements,
