@@ -28,6 +28,28 @@ export function contactKey(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/**
+ * The existing name that collides with `candidate` under normalised
+ * comparison ("  priya   sharma " vs "Priya Sharma"), or null. Two
+ * different people who share a name stay distinct by adding a surname
+ * initial — "Priya S" does not collide with "Priya".
+ */
+export function duplicateName(
+  existing: Iterable<string>,
+  candidate: string,
+): string | null {
+  const key = contactKey(candidate);
+  if (!key) return null;
+  for (const name of existing) {
+    if (contactKey(name) === key) return name;
+  }
+  return null;
+}
+
+export function duplicateNameMessage(name: string): string {
+  return `${name.trim()} is already in this group. If it's a different person with the same name, add a surname initial to tell them apart.`;
+}
+
 /** Digits only; a bare 10-digit Indian mobile gets the 91 country code. */
 export function normalizePhone(raw: string): string | undefined {
   const digits = raw.replace(/\D/g, "");
@@ -107,6 +129,15 @@ export function markContactUsed(name: string): void {
   } else {
     mergeContacts([{ name }], "manual");
     markContactUsed(name);
+  }
+}
+
+/** Erase every synced contact from this browser (logout / account deletion). */
+export function clearContacts(): void {
+  try {
+    localStorage.removeItem(CONTACTS_KEY);
+  } catch {
+    // storage unavailable; nothing persisted to clear
   }
 }
 
