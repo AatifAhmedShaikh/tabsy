@@ -24,7 +24,18 @@ export default async function LoginPage({
   return (
     <LoginClient
       nextPath={nextPath}
-      authFailed={params.auth === "failed"}
+      authFailed={
+        params.auth === "failed" ||
+        params.auth === "expired" ||
+        params.auth === "unavailable"
+      }
+      authFailure={
+        params.auth === "expired"
+          ? "expired"
+          : params.auth === "unavailable"
+            ? "unavailable"
+            : "failed"
+      }
       accountDeleted={params.deleted === "1"}
       sessionExpired={params.session === "expired"}
       initialMode={params.mode === "signup" ? "signup" : "login"}
