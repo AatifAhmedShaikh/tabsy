@@ -7,8 +7,21 @@ release ships.
 
 ## [Unreleased]
 
+### Removed
+
+- Google sign-in. Entry is email link/code or "Continue on this device"
+  only; no OAuth client to configure.
+
 ### Added
 
+- Persistent login: sessions persist and auto-refresh; returning users
+  see "Continue as <name>" on the landing header and `/login`, with a
+  confirmed Log out in the You tab. Expired sessions land on `/login`
+  with an explanation.
+- Self-serve account deletion (migration `0004_delete_account.sql`):
+  type DELETE in the You tab; profile, credentials and minted invite
+  links are deleted, memberships anonymised to "Deleted user" so group
+  ledgers stay correct, ownership handed to the longest-standing member.
 - Device-only entry: "Continue on this device" on `/login` starts the
   user's own empty groups stored only in this browser (separate storage
   key, never seed data), labelled not backed up and invisible to

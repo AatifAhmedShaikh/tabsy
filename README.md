@@ -37,14 +37,15 @@ you paid, and you confirm.
 - **Installable.** Tabsy is a PWA. Add it to your home screen and long-press
   for "Add expense".
 
-Sign-in is Google or a 6-digit email code. No passwords.
+Sign-in is a 6-digit email code, or use Tabsy on one device with no
+account at all. No passwords.
 
 ## Status
 
 The product is four pages. `/` explains what Tabsy is, the problem it
 solves and how to use it, with a live interactive demo (made-up data,
-nothing saved). `/login` is the dedicated sign-in page — Google or email
-link/code, no password. `/app` is the real app only: signed out it
+nothing saved). `/login` is the dedicated sign-in page — email link/code or
+continue on this device, no password. `/app` is the real app only: signed out it
 redirects to `/login`, signed in every read is RLS-scoped to your
 memberships and every write goes through the Postgres RPCs in
 `supabase/migrations`. Everything else — profile and settings in the You
@@ -56,7 +57,7 @@ no Supabase keys (clearly labelled dev demo); it is never uploaded.
 
 - [Next.js](https://nextjs.org) (App Router) + TypeScript, Tailwind CSS,
   Lucide icons, Bricolage Grotesque + Figtree
-- [Supabase](https://supabase.com) — Auth (Google OAuth + email OTP),
+- [Supabase](https://supabase.com) — Auth (email OTP),
   Postgres, Row Level Security
 - Zod for validation, Vitest + fast-check for tests, Playwright for E2E
 - Deployed on Vercel (functions in `bom1`), database in Supabase `eu-west-1` (Ireland)
@@ -113,7 +114,7 @@ supabase gen types typescript --linked > src/lib/database.types.ts
 ```
 
 `docs/SETUP.md` is the full checklist for the parts code cannot do: creating
-the Supabase project, Google OAuth, the OTP email template, custom SMTP (the
+the Supabase project, the OTP email template, custom SMTP (the
 built-in sender's limits will break OTP login — read that section), and
 Vercel configuration.
 
@@ -158,7 +159,7 @@ docs/             Product spec, architecture, design, security, setup,
   multi-currency rules
 - [Design](docs/DESIGN.md) — tokens, layout, wireframes, voice
 - [Security](docs/SECURITY.md) — RLS and the RPC permission matrix
-- [Setup](docs/SETUP.md) — the human checklist: Supabase, Google, SMTP, Vercel
+- [Setup](docs/SETUP.md) — the human checklist: Supabase, SMTP, Vercel
 - [Metrics](docs/METRICS.md) — north star, events, definitions
 - [Decisions](docs/DECISIONS.md) — ADR log and known trade-offs
 

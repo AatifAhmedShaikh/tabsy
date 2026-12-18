@@ -31,7 +31,7 @@ opens. No streaks, no leaderboards, no shaming slow payers.
 
 | Journey | Target |
 |---|---|
-| Landing → signed in (Google) | ≤ 3 taps, no password, no email-link round-trip |
+| Landing → signed in (email code) | No password; code typed in-app |
 | Signed in → group created and share sheet open | ≤ 2 screens, group name is the only required field |
 | Invite link tapped → in the group (already signed in) | 1 tap |
 | Invite link tapped → in the group (new user) | ≤ 3 taps after sign-in method chosen |
@@ -44,16 +44,16 @@ Playwright tests count the steps for the first three journeys.
 
 ## Auth and onboarding
 
-- **Google OAuth + email OTP.** No passwords. The OTP email shows a 6-digit
+- **Email OTP, or device-only entry with no account.** No passwords.
+  Google sign-in was removed. The OTP email shows a 6-digit
   code entered in-app, with `autocomplete="one-time-code"`, numeric keypad,
   auto-submit on the sixth digit, a resend cooldown, a "check spam" hint,
   and "use a different email".
-- **In-app browsers.** Google blocks OAuth in embedded webviews (Instagram,
-  Facebook, some WhatsApp contexts). Tabsy detects them, makes email OTP the
-  primary option there, and shows "Open in Chrome/Safari" help text.
+- **In-app browsers.** Email OTP works in embedded webviews (Instagram,
+  Facebook, WhatsApp); no OAuth redirect is involved.
 - `next` redirects are validated as relative paths only. A pending invite
   survives any redirect.
-- Display name is prefilled from Google or the email prefix. The device
+- Display name is prefilled from the email prefix. The device
   timezone is captured once. No required photo, phone, college or
   questionnaire.
 - First run, no groups: one screen — group name (+ optional emoji) → create
@@ -250,7 +250,7 @@ using the secret key.
 ## Legal and trust
 
 Privacy policy, terms and a grievance/contact section, clearly marked as
-drafts needing legal review (India's DPDP Act, Google OAuth verification).
+drafts needing legal review (India's DPDP Act).
 One line of consent text at sign-in ("By continuing you agree to the Terms
 and Privacy Policy"), no tracking-heavy banners. Landing page per
 DESIGN.md. Proper metadata, sitemap, robots; app routes and `/join/*` are

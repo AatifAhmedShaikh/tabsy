@@ -266,7 +266,7 @@ and never claims a payment succeeded.
   stored. One primary button: "Start a group". Below the fold, plain rows of
   true statements, no icons, no cards.
 - **Sign-in:** a bottom sheet over the current page, not a separate page.
-  "Continue with Google" and "Continue with email"; email reveals one field,
+  "Continue with email" and "Continue on this device"; email reveals one field,
   then the 6-digit code field. In in-app browsers, email comes first.
 - **Balances:** each member's net as plain rows with avatar, name and words.
   Then "Simplest way to settle" ("Aman pays Riya ₹1,200"), each line with a

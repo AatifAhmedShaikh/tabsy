@@ -199,9 +199,9 @@ deterministic for the same input.
 
 ## Auth
 
-Supabase Auth: Google OAuth + email OTP, no passwords. The OTP template
-includes the 6-digit token. In-app browsers (where Google blocks OAuth) get
-email OTP first. `next` redirects are relative paths only; pending invites
+Supabase Auth: email OTP, no passwords. (Google sign-in was removed;
+device-only mode needs no account.) The OTP template
+includes the 6-digit token, and email OTP works in in-app browsers. `next` redirects are relative paths only; pending invites
 survive redirects. Public signups stay disabled until Phase A's RPC and RLS
 tests pass.
 
