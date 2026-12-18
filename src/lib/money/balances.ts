@@ -10,7 +10,8 @@
  * term subtracts 100 → net 0. Correct.
  *
  * Net balances in a group always sum to zero; the property tests hold
- * that line. Deleted expenses and voided settlements never count.
+ * that line. Deleted expenses and non-confirmed settlements (pending
+ * confirmation or voided) never count.
  */
 
 export interface BalanceExpense {
@@ -31,6 +32,12 @@ export interface BalanceSettlement {
   to: string;
   amountMinor: number;
   voided?: boolean;
+  /** Only confirmed (or unspecified, legacy) settlements count. */
+  status?: "pending" | "confirmed" | "voided";
+}
+
+function countsInBalances(s: BalanceSettlement): boolean {
+  return !s.voided && (s.status === undefined || s.status === "confirmed");
 }
 
 function assertMinor(value: number, what: string): void {
@@ -80,7 +87,7 @@ export function computeBalances(
   }
 
   for (const settlement of settlements) {
-    if (settlement.voided) continue;
+    if (!countsInBalances(settlement)) continue;
     assertMinor(settlement.amountMinor, "Settlement amount");
     if (settlement.from === settlement.to) {
       throw new Error("A settlement needs two different people.");
@@ -216,7 +223,7 @@ export function pairwiseDebts(
   }
 
   for (const settlement of settlements) {
-    if (settlement.voided) continue;
+    if (!countsInBalances(settlement)) continue;
     assertMinor(settlement.amountMinor, "Settlement amount");
     // Paying reduces what `from` owes `to`.
     adjust(settlement.from, settlement.to, -settlement.amountMinor);
