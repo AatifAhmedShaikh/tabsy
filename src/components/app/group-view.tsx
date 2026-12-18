@@ -150,21 +150,21 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
           <button
             onClick={onBack}
             aria-label="Back to groups"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-navy/10 lg:invisible"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-navy/15 hover:bg-navy/25 lg:invisible"
           >
             <ArrowLeft size={21} strokeWidth={1.75} />
           </button>
           <div className="flex gap-2">
             <button
               onClick={() => setInviteOpen(true)}
-              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-navy/10 px-4 font-semibold"
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-navy/15 hover:bg-navy/25 px-4 font-semibold"
             >
               <UserPlus size={18} strokeWidth={1.75} /> Invite
             </button>
             <button
               onClick={() => setMenuOpen(true)}
               aria-label="Group options"
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-navy/10"
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-navy/15 hover:bg-navy/25"
             >
               <MoreHorizontal size={21} strokeWidth={1.75} />
             </button>
@@ -174,7 +174,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
         <h1 className="mt-3 font-display text-[30px] font-extrabold leading-tight tracking-tight">
           {group.emoji} {group.name}
         </h1>
-        <p className="mt-4 text-sm font-medium text-navy/70">
+        <p className="mt-4 text-sm font-medium text-navy/85">
           {yourNet === 0 ? "Your position" : yourNet > 0 ? "You're owed" : "You owe"}
         </p>
         <p className="amount text-[52px] font-extrabold leading-[1.02]">
@@ -182,14 +182,14 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
         </p>
 
         {allSquare && (
-          <span className="stamp-in pointer-events-none absolute right-6 top-24 rounded-[8px] border-[3px] border-navy/70 px-3 py-1 font-display text-lg font-extrabold lowercase tracking-wide text-navy/80">
+          <span className="stamp-in pointer-events-none absolute right-6 top-24 rounded-[8px] border-[3px] border-navy/85 px-3 py-1 font-display text-lg font-extrabold lowercase tracking-wide text-navy/80">
             all square · sab barabar
           </span>
         )}
 
         <div className="mt-4 flex items-center justify-between gap-3">
           <AvatarStack members={group.members} max={5} />
-          <span className="text-sm font-medium text-navy/70">
+          <span className="text-sm font-medium text-navy/85">
             {group.members.length} {group.members.length === 1 ? "member" : "members"} · {group.currency}
           </span>
         </div>
@@ -218,11 +218,13 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
           {(["expenses", "balances", "activity"] as Tab[]).map((t) => (
             <button
               key={t}
+              id={`group-tab-${t}`}
               role="tab"
               aria-selected={tab === t}
+              aria-controls={`group-panel-${t}`}
               onClick={() => setTab(t)}
-              className={`-mb-px border-b-2 py-3.5 font-semibold capitalize transition ${
-                tab === t ? "border-ink text-ink" : "border-transparent text-muted"
+              className={`-mb-px min-h-11 border-b-2 px-1 py-3.5 font-semibold capitalize transition ${
+                tab === t ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
               {t}
@@ -231,9 +233,9 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
         </div>
 
         {tab === "expenses" && (
-          <div className="pb-28">
+          <div className="pb-28" role="tabpanel" id="group-panel-expenses" aria-labelledby="group-tab-expenses">
             {group.members.length === 1 && (
-              <div className="mt-5 rounded-[16px] bg-surface px-4 py-4">
+              <div className="mt-5 card rounded-[16px] px-4 py-4">
                 <p className="font-semibold">It&rsquo;s just you in here so far.</p>
                 <p className="mt-1 text-sm leading-relaxed text-muted">
                   Share the invite link, or add friends by name and start recording expenses right away.
@@ -358,7 +360,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
         )}
 
         {tab === "balances" && (
-          <div className="pb-28 pt-2">
+          <div className="pb-28 pt-2" role="tabpanel" id="group-panel-balances" aria-labelledby="group-tab-balances">
             <ul className="divide-y divide-line">
               {group.members.map((m) => {
                 const net = balances.get(m.id) ?? 0;
@@ -455,7 +457,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
         )}
 
         {tab === "activity" && (
-          <div className="pb-28 pt-2">
+          <div className="pb-28 pt-2" role="tabpanel" id="group-panel-activity" aria-labelledby="group-tab-activity">
             {activity.length === 0 ? (
               <EmptyState line="Nothing has happened in this group yet. The first expense will show up here." />
             ) : (
@@ -628,7 +630,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
             <p className="amount mt-4 text-[44px] font-extrabold leading-none">
               {formatMoney(totalSpent, group.currency)}
             </p>
-            <p className="mt-1.5 font-medium text-navy/70">
+            <p className="mt-1.5 font-medium text-navy/85">
               across {group.members.length} people · {expenses.length} expenses
             </p>
             <div className="mt-6 space-y-3">

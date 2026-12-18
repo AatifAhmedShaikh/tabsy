@@ -192,7 +192,7 @@ function SettleForm({
             inputMode="decimal"
             placeholder="0"
             aria-label="Settlement amount"
-            className="amount h-[64px] w-full rounded-[14px] border border-line bg-surface pl-11 pr-4 text-[30px] font-extrabold text-ink placeholder:text-muted/50 focus:border-ink focus:outline-none"
+            className="amount h-[64px] w-full rounded-[14px] border border-linestrong bg-input pl-11 pr-4 text-[30px] font-extrabold text-ink placeholder:text-muted focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
           />
         </div>
 
