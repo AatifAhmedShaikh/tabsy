@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { haptic } from "@/lib/haptics";
 import { Copy, Check, MessageCircle, Share2, X } from "lucide-react";
-import Link from "next/link";
 import { Sheet, PrimaryButton, Avatar, Chip, inputClass } from "@/components/primitives";
 import { useTabsy } from "@/lib/store";
 import { GROUP_COLORS, type Group, type GroupType } from "@/lib/types";
+import { ContactSuggestions } from "./contacts-ui";
+import { markContactUsed } from "@/lib/contacts";
 
 const EMOJIS = ["🏠", "🏖️", "🍕", "✈️", "🏔️", "🎉", "🚕", "🏏", "🎬", "☕", "🌆", "💸"];
 const TYPE_EMOJI: Record<GroupType, string> = {
@@ -39,7 +40,8 @@ function CreateGroupForm({
   onClose: () => void;
   onCreated: (group: Group) => void;
 }) {
-  const { createGroup, state, mode } = useTabsy();
+  const { createGroup, state } = useTabsy();
+  const groupPeopleNames = [...new Set(state.groups.flatMap((g) => g.members.filter((m) => !m.isYou).map((m) => m.name)))];
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("🏠");
   const [type, setType] = useState<GroupType>("flat");
@@ -51,6 +53,17 @@ function CreateGroupForm({
   const [nameInput, setNameInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+
+  function addNamed(raw: string) {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    if (names.some((n) => n.toLowerCase() === trimmed.toLowerCase())) {
+      setError(`${trimmed} is already in the list. Add a surname initial to tell them apart.`);
+      return;
+    }
+    setNames((prev) => [...prev, trimmed]);
+    setError(null);
+  }
 
   function addName() {
     const trimmed = nameInput.trim();
@@ -87,6 +100,7 @@ function CreateGroupForm({
         currency,
         placeholderNames: pending ? [...names, pending] : names,
       });
+      for (const n of pending ? [...names, pending] : names) markContactUsed(n);
       haptic("success");
       onCreated(group);
     } catch (e) {
@@ -197,9 +211,9 @@ function CreateGroupForm({
         <div>
           <p className="mb-1 text-sm font-medium text-muted">Add names now (optional)</p>
           <p className="mb-2.5 text-[13px] leading-relaxed text-muted">
-            {mode === "device"
-              ? "Friends don't need the app for you to record what they owe. This group stays on this device, so there is no invite link until you sign in."
-              : "Friends don't need the app for you to record what they owe. Send them the invite link when they are ready to join."}
+            Friends don&rsquo;t need the app for you to record what they
+            owe. Sync contacts and add them in one tap, then send the
+            invite link when they are ready to join.
           </p>
           {names.length > 0 && (
             <div className="mb-2.5 flex flex-wrap gap-2">
@@ -240,6 +254,17 @@ function CreateGroupForm({
             >
               Add
             </button>
+          </div>
+          <div className="mt-3">
+            <ContactSuggestions
+              query={nameInput}
+              excludeNames={names}
+              groupPeopleNames={groupPeopleNames}
+              onPick={(picked) => {
+                addNamed(picked);
+                setNameInput("");
+              }}
+            />
           </div>
         </div>
 
@@ -317,45 +342,6 @@ export function InviteSheet({
   const linkError = cloudInvite.key === inviteKey ? cloudInvite.error : null;
 
   if (!group) return null;
-  if (mode === "device") {
-    return (
-      <Sheet open={open} onClose={onClose} title={`Invite to ${group.name}`}>
-        <div className="space-y-4">
-          <div className="rounded-[16px] px-4 py-4 text-navy" style={{ background: group.color }}>
-            <p className="font-display text-xl font-bold">{group.emoji} {group.name}</p>
-            <p className="mt-0.5 text-sm font-medium text-navy/85">
-              {group.members.length} {group.members.length === 1 ? "member" : "members"} so far
-            </p>
-          </div>
-          <p className="leading-relaxed text-muted">
-            This group lives only on this device, so there is no invite
-            link to share — friends can&rsquo;t see it, and a link would
-            not work. Sign in to sync this group to your account, then
-            invite people for real. Your device groups stay untouched
-            until you import them.
-          </p>
-          <Link
-            href="/login?next=/app"
-            className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-mango font-semibold text-navy transition active:translate-y-px"
-          >
-            Sign in to invite friends
-          </Link>
-          <div>
-            <p className="mb-2 text-sm font-medium text-muted">In this group</p>
-            <ul className="divide-y divide-line">
-              {group.members.map((m) => (
-                <li key={m.id} className="flex items-center gap-3 py-2.5">
-                  <Avatar member={m} size={34} />
-                  <span className="flex-1 font-medium">{m.isYou ? "You" : m.name}</span>
-                  {m.placeholder && <span className="text-[13px] text-muted">Added by name</span>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </Sheet>
-    );
-  }
   const origin = typeof window !== "undefined" ? window.location.origin : "https://tabsy-rouge.vercel.app";
   const demoLink = `${origin}/join/${token}?g=${encodeURIComponent(group.name)}&e=${encodeURIComponent(group.emoji)}&c=${encodeURIComponent(group.color)}&n=${group.members.length}`;
   // Query-param demo links exist only in unconfigured dev builds; a

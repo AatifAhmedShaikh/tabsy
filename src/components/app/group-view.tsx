@@ -32,6 +32,8 @@ import { suggestSettlements, pairwiseDebts } from "@/lib/money/balances";
 import { AddExpenseSheet } from "./add-expense";
 import { SettleSheet, type SettleTarget } from "./settle";
 import { InviteSheet } from "./create-group";
+import { ContactSuggestions } from "./contacts-ui";
+import { markContactUsed } from "@/lib/contacts";
 
 function dayLabel(isoDate: string): string {
   const today = new Date();
@@ -595,9 +597,9 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
       <Sheet open={addPersonOpen} onClose={() => setAddPersonOpen(false)} title="Add someone by name">
         <div className="space-y-4">
           <p className="leading-relaxed text-muted">
-            {store.mode === "device"
-              ? "They don't need an account. Add them by name and record expenses with them now. This group is on this device only, so they can't see it until you sign in and invite them."
-              : "They don't need an account. Add them by name and record expenses with them now; they can join the group later with your invite link."}
+            They don&rsquo;t need an account. Add them by name — or one
+            tap from your synced contacts — and record expenses with them
+            now; they can join the group later with your invite link.
           </p>
           <input
             value={personName}
@@ -608,20 +610,24 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
             autoFocus
             className={inputClass}
           />
+          <ContactSuggestions
+            query={personName}
+            excludeNames={group.members.map((m) => m.name)}
+            groupPeopleNames={[...new Set(store.state.groups.flatMap((g) => g.members.filter((m) => !m.isYou).map((m) => m.name)))]}
+            onPick={(picked) => setPersonName(picked)}
+          />
           <PrimaryButton
             className="w-full"
             disabled={!personName.trim()}
             onClick={async () => {
               try {
                 const member = await store.addPlaceholder(group.id, personName.trim());
+                markContactUsed(member.name);
                 setPersonName("");
                 setAddPersonOpen(false);
                 haptic("success");
                 toast.success(`${member.name} added`, {
-                  description:
-                    store.mode === "device"
-                      ? "Added by name on this device."
-                      : "Not on Tabsy yet. Nudge them with an invite link.",
+                  description: "Not on Tabsy yet. Nudge them with an invite link.",
                 });
               } catch (e) {
                 haptic("error");
