@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { haptic } from "@/lib/haptics";
 import { ChevronDown, Check } from "lucide-react";
 import { Sheet, PrimaryButton, Avatar, Chip, inputClass } from "@/components/primitives";
 import { useTabsy, todayISO, memberName } from "@/lib/store";
@@ -335,6 +336,7 @@ function AddExpenseForm({
           // ignore
         }
       }
+      haptic("success");
       toast.success(editing ? "Expense updated" : "Expense added", {
         description: `${payload.description} · ${formatMoney(payload.amountMinor, group.currency)}`,
       });
@@ -502,7 +504,7 @@ function AddExpenseForm({
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setPayerId(m.id)}
+                    onClick={() => { haptic("select"); setPayerId(m.id); }}
                     aria-pressed={payerId === m.id}
                     className={`inline-flex h-11 items-center gap-2 rounded-full border py-1 pl-1 pr-4 font-medium transition ${
                       payerId === m.id
@@ -539,11 +541,12 @@ function AddExpenseForm({
                         type="button"
                         aria-pressed={included}
                         aria-label={`${included ? "Remove" : "Add"} ${m.isYou ? "you" : m.name}`}
-                        onClick={() =>
+                        onClick={() => {
+                          haptic("select");
                           setParticipantIds((prev) =>
                             included ? prev.filter((id) => id !== m.id) : [...prev, m.id],
-                          )
-                        }
+                          );
+                        }}
                         className={`-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition`}
                       >
                         <span className={`flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] transition ${included ? "border-ink bg-ink text-page" : "border-linestrong text-transparent"}`}>
@@ -608,7 +611,7 @@ function AddExpenseForm({
                     key={m}
                     type="button"
                     aria-pressed={method === m}
-                    onClick={() => setMethod(m)}
+                    onClick={() => { haptic("select"); setMethod(m); }}
                     className={`h-11 rounded-[10px] text-sm font-semibold capitalize transition ${
                       method === m ? "bg-surface text-ink shadow-[var(--shadow-card)] ring-1 ring-line" : "text-muted hover:text-ink"
                     }`}

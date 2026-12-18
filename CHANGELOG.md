@@ -7,6 +7,14 @@ release ships.
 
 ## [Unreleased]
 
+### Added
+
+- Haptic feedback (Vibration API) for major actions: nav taps, saves,
+  settlement success and the ALL SQUARE moment, errors, toggles, and
+  landing widget interactions. On/off switch in the You tab
+  (`tabsy-haptics`, default on); `prefers-reduced-motion` disables it.
+  iOS Safari has no Vibration API, so it degrades silently there.
+
 ### Changed
 
 - Light/dark UI polish: warm-paper light theme, layered navy dark theme

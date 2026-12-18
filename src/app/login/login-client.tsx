@@ -10,6 +10,7 @@ import { AuthForm } from "@/components/app/auth-form";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
 import { enterDeviceMode } from "@/lib/device";
+import { haptic } from "@/lib/haptics";
 
 /**
  * Dedicated sign-in page. Already signed in → straight to `nextPath`
@@ -136,7 +137,7 @@ export function LoginClient({
           <div>
             <button
               type="button"
-              onClick={() => router.replace(nextPath)}
+              onClick={() => { haptic("tap"); router.replace(nextPath); }}
               className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-mango px-5 font-semibold text-navy transition active:translate-y-px"
             >
               Continue as {signedInAs}
@@ -166,6 +167,7 @@ export function LoginClient({
         <button
           type="button"
           onClick={() => {
+            haptic("select");
             enterDeviceMode();
             router.replace("/app");
           }}

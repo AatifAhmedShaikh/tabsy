@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { haptic } from "@/lib/haptics";
 import { Logo, ReceiptIllustration } from "@/components/primitives";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
@@ -86,9 +87,11 @@ export function JoinClient({
         p_claim_member_id: null,
       });
       if (error) throw error;
+      haptic("success");
       toast.success("You're in", { description: "Welcome to the group." });
       router.push(`/app?group=${data as string}`);
     } catch (e) {
+      haptic("error");
       toast.error("Could not join", {
         description:
           e instanceof Error

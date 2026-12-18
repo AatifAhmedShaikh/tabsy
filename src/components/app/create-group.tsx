@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { haptic } from "@/lib/haptics";
 import { Copy, Check, MessageCircle, Share2, X } from "lucide-react";
 import Link from "next/link";
 import { Sheet, PrimaryButton, Avatar, Chip, inputClass } from "@/components/primitives";
@@ -86,6 +87,7 @@ function CreateGroupForm({
         currency,
         placeholderNames: pending ? [...names, pending] : names,
       });
+      haptic("success");
       onCreated(group);
     } catch (e) {
       setError(
@@ -390,9 +392,12 @@ export function InviteSheet({
             disabled={!linkReady}
             onClick={async () => {
               if (navigator.share) {
-                await navigator.share({ title: `Join ${group.name} on Tabsy`, text: message, url: link }).catch(() => {});
+                await navigator.share({ title: `Join ${group.name} on Tabsy`, text: message, url: link })
+                  .then(() => haptic("success"))
+                  .catch(() => {});
               } else {
                 await navigator.clipboard.writeText(link);
+                haptic("success");
                 toast.success("Invite link copied");
               }
             }}
@@ -406,6 +411,7 @@ export function InviteSheet({
             onClick={async () => {
               await navigator.clipboard.writeText(link);
               setCopied(true);
+              haptic("success");
               toast.success("Invite link copied");
             }}
           >
