@@ -172,7 +172,7 @@ export function seedState(): TabsyState {
   ];
 
   return {
-    profile: { name: "You", upiId: "you@demo.invalid", defaultCurrency: "INR", theme: "system" },
+    profile: { name: "You", username: null, upiId: "you@demo.invalid", defaultCurrency: "INR", theme: "system" },
     groups: [flat, goa, dubai],
     expenses,
     settlements,

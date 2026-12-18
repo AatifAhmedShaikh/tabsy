@@ -36,6 +36,7 @@ export function hexFromColorKey(key: string): string {
 interface ProfileRow {
   id: string;
   display_name: string;
+  username?: string | null;
   upi_id: string | null;
   default_currency: string;
   flags: { theme?: string } | null;
@@ -225,7 +226,7 @@ export async function fetchCloudState(
   const [profileRes, membershipsRes, categoriesRes] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, display_name, upi_id, default_currency, flags")
+      .select("id, display_name, username, upi_id, default_currency, flags")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
@@ -253,6 +254,7 @@ export async function fetchCloudState(
   const themeFlag = profile?.flags?.theme;
   const baseProfile: TabsyState["profile"] = {
     name: profile?.display_name ?? "",
+    username: profile?.username ?? null,
     upiId: profile?.upi_id ?? "",
     defaultCurrency: profile?.default_currency ?? "INR",
     theme:

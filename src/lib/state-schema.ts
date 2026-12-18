@@ -85,6 +85,11 @@ const settlementSchema = z.object({
 export const tabsyStateSchema = z.object({
   profile: z.object({
     name: text,
+    username: z
+      .string()
+      .regex(/^[a-z0-9_]{3,20}$/)
+      .nullable()
+      .optional(),
     upiId: z.string().max(100),
     defaultCurrency: z.string().regex(/^[A-Z]{3}$/),
     theme: z.enum(["system", "light", "dark"]),
