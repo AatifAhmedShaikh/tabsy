@@ -16,8 +16,8 @@ import {
   Trash2,
   RotateCcw,
   LogOut,
-  Smartphone,
   CloudUpload,
+  Users,
 } from "lucide-react";
 import {
   Logo,
@@ -38,6 +38,8 @@ import { GroupView } from "./group-view";
 import { CreateGroupSheet, InviteSheet } from "./create-group";
 import { AddExpenseSheet } from "./add-expense";
 import { AppSkeleton } from "./app-skeleton";
+import { PeopleView } from "./people";
+import { aggregatePeople, settleNudges } from "@/lib/people";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   haptic,
@@ -46,7 +48,7 @@ import {
   subscribeHaptics,
 } from "@/lib/haptics";
 
-type View = "home" | "activity" | "you";
+type View = "home" | "activity" | "people" | "you";
 
 function csvCell(value: string): string {
   // Formula-injection guard: spreadsheets also execute cells starting
@@ -72,6 +74,7 @@ function Shell() {
   const [createOpen, setCreateOpen] = useState(() => params.get("new") === "1");
   const [inviteGroup, setInviteGroup] = useState<Group | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(() => params.get("add") === "1");
+  const [quickAddGroup, setQuickAddGroup] = useState<Group | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
@@ -123,6 +126,12 @@ function Shell() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.groups, state.activity]);
+
+  const settleNudge = useMemo(() => {
+    const people = aggregatePeople(state.groups, state.expenses, state.settlements, store.balancesFor);
+    return settleNudges(people)[0] ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.groups, state.expenses, state.settlements]);
 
   function openGroup(group: Group) {
     setSelectedGroupId(group.id);
@@ -204,25 +213,6 @@ function Shell() {
         {state.profile.name ? `Hey ${state.profile.name.split(" ")[0]}` : "Your groups"}
       </h1>
 
-      {store.mode === "device" && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
-          <Smartphone size={20} strokeWidth={1.75} className="shrink-0" />
-          <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
-            <span className="font-semibold">On this device only.</span>{" "}
-            <span className="text-muted">
-              Not backed up, and friends can&rsquo;t see these groups.
-              Clearing browser data deletes them.
-            </span>
-          </p>
-          <Link
-            href="/login?next=/app"
-            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
-          >
-            Sign in to sync
-          </Link>
-        </div>
-      )}
-
       {store.mode === "cloud" && store.pendingDeviceGroupCount > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
           <CloudUpload size={20} strokeWidth={1.75} className="shrink-0" />
@@ -284,6 +274,31 @@ function Shell() {
           </p>
         )}
       </div>
+
+      {settleNudge && (
+        <button
+          type="button"
+          onClick={() => { haptic("tap"); setSelectedGroupId(null); setView("people"); }}
+          className="mt-6 flex w-full flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4 text-left"
+        >
+          <Users size={20} strokeWidth={1.75} className="shrink-0" />
+          <span className="min-w-[220px] flex-1 text-sm leading-relaxed">
+            <span className="font-semibold">
+              {settleNudge.person.name} owes you{" "}
+              {formatMoney(settleNudge.amountMinor, settleNudge.currency)}
+            </span>{" "}
+            <span className="text-muted">
+              {settleNudge.groupCount > 1
+                ? `across ${settleNudge.groupCount} groups. `
+                : ""}
+              One tap to remind them on WhatsApp.
+            </span>
+          </span>
+          <span className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy">
+            Remind
+          </span>
+        </button>
+      )}
 
       <div className="mt-9 flex items-center justify-between">
         <h2 className="font-display text-xl font-bold">Groups</h2>
@@ -451,9 +466,7 @@ function Shell() {
           <span className="mt-1 block text-[13px] text-muted">
             {state.profile.upiId && !validateVpa(state.profile.upiId)
               ? "That does not look like a UPI ID yet. It usually looks like name@bank."
-              : store.mode === "device"
-                ? "Stored on this device only, for settle-up links you open."
-                : "Only your groupmates see this, so they can pay you in one tap."}
+              : "Only your groupmates see this, so they can pay you in one tap."}
           </span>
         </label>
 
@@ -521,24 +534,7 @@ function Shell() {
         </label>
       </div>
 
-      {store.mode === "device" ? (
-        <div className="mt-8 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
-          <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
-            <span className="font-semibold">On this device only — no account.</span>{" "}
-            <span className="text-muted">
-              Groups are stored in this browser, not backed up, and friends
-              can&rsquo;t see them. Sign in to sync, back up and invite
-              people; your device groups stay here until you import them.
-            </span>
-          </p>
-          <Link
-            href="/login?next=/app"
-            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
-          >
-            Sign in to sync
-          </Link>
-        </div>
-      ) : store.mode === "cloud" ? (
+      {store.mode === "cloud" ? (
         <div className="mt-8 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
           <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
             <span className="font-semibold">Signed in{store.userEmail ? ` as ${store.userEmail}` : ""}.</span>{" "}
@@ -562,6 +558,33 @@ function Shell() {
           </p>
         </div>
       ) : null}
+
+      {store.pendingDeviceGroupCount > 0 && (
+        <div className="mt-8 card rounded-[16px] px-4 py-4">
+          <p className="text-sm leading-relaxed">
+            <span className="font-semibold">
+              {store.pendingDeviceGroupCount}{" "}
+              {store.pendingDeviceGroupCount === 1 ? "group" : "groups"} still
+              stored on this device
+            </span>{" "}
+            <span className="text-muted">
+              from the old device-only mode. Import from the Home tab to
+              sync {store.pendingDeviceGroupCount === 1 ? "it" : "them"}, or
+              delete the device copies here. Nothing is deleted until you
+              choose.
+            </span>
+          </p>
+          <button
+            onClick={() => {
+              store.deleteDeviceData();
+              toast.success("Device copies deleted");
+            }}
+            className="mt-3 inline-flex h-11 items-center gap-2 rounded-full border-[1.5px] border-ink px-5 font-semibold"
+          >
+            <Trash2 size={16} strokeWidth={1.75} /> Delete device copies
+          </button>
+        </div>
+      )}
 
       <h2 className="mt-10 font-display text-xl font-bold">Export</h2>
       {state.groups.length === 0 && (
@@ -613,7 +636,7 @@ function Shell() {
           className="flex w-full items-center gap-2 rounded-[12px] px-3 py-3 text-left font-semibold text-owe hover:bg-surface"
         >
           <Trash2 size={18} strokeWidth={1.75} />{" "}
-          {store.mode === "device" ? "Delete device data" : "Delete account"}
+          Delete account
         </button>
       </div>
     </div>
@@ -621,6 +644,15 @@ function Shell() {
 
   const main = selectedGroup ? (
     <GroupView group={selectedGroup} onBack={closeGroup} />
+  ) : view === "people" ? (
+    <PeopleView
+      onOpenGroup={openGroup}
+      onQuickAdd={(group) => {
+        setQuickAddGroup(group);
+        setQuickAddOpen(true);
+      }}
+      onCreateGroup={() => setCreateOpen(true)}
+    />
   ) : view === "activity" ? (
     activityContent
   ) : view === "you" ? (
@@ -687,11 +719,29 @@ function Shell() {
           <button
             onClick={() => {
               setSelectedGroupId(null);
+              setView("home");
+            }}
+            className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 font-medium hover:bg-surface"
+          >
+            <Home size={20} strokeWidth={1.75} /> Home
+          </button>
+          <button
+            onClick={() => {
+              setSelectedGroupId(null);
               setView("activity");
             }}
             className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 font-medium hover:bg-surface"
           >
             <Activity size={20} strokeWidth={1.75} /> Activity
+          </button>
+          <button
+            onClick={() => {
+              setSelectedGroupId(null);
+              setView("people");
+            }}
+            className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 font-medium hover:bg-surface"
+          >
+            <Users size={20} strokeWidth={1.75} /> People
           </button>
           <button
             onClick={() => {
@@ -751,20 +801,26 @@ function Shell() {
               <Plus size={27} strokeWidth={2.25} />
             </button>
           </div>
-          <button
-            onClick={() => {
-              haptic("tap");
-              setSelectedGroupId(null);
-              setView("you");
-            }}
-            aria-current={view === "you" && !selectedGroup}
-            className={`col-span-2 flex h-16 flex-col items-center justify-center gap-1 text-[12px] font-medium transition ${
-              view === "you" && !selectedGroup ? "text-ink" : "text-muted hover:text-ink"
-            }`}
-          >
-            <CircleUserRound size={23} strokeWidth={1.75} />
-            You
-          </button>
+          {(
+            [
+              { value: "people", label: "People", icon: Users },
+              { value: "you", label: "You", icon: CircleUserRound },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.value}
+              onClick={() => {
+                haptic("tap");
+                setSelectedGroupId(null);
+                setView(item.value);
+              }}
+              aria-current={view === item.value && !selectedGroup}
+              className={`flex h-16 flex-col items-center justify-center gap-1 text-[12px] font-medium transition ${view === item.value && !selectedGroup ? "text-ink" : "text-muted hover:text-ink"}`}
+            >
+              <item.icon size={23} strokeWidth={1.75} />
+              {item.label}
+            </button>
+          ))}
         </div>
       </nav>
 
@@ -774,10 +830,7 @@ function Shell() {
         onCreated={(group) => {
           setCreateOpen(false);
           openGroup(group);
-          // Device groups can't be shared; the invite sheet would only
-          // explain that. Cloud/demo keep the share step.
-          if (store.mode !== "device") setInviteGroup(group);
-          else toast.success(`${group.name} created`, { description: "On this device only. Sign in to invite friends." });
+          setInviteGroup(group);
         }}
       />
       <InviteSheet
@@ -785,11 +838,14 @@ function Shell() {
         open={inviteGroup !== null}
         onClose={() => setInviteGroup(null)}
       />
-      {lastGroup && (
+      {(quickAddGroup ?? lastGroup) && (
         <AddExpenseSheet
-          group={selectedGroup ?? lastGroup}
+          group={selectedGroup ?? quickAddGroup ?? lastGroup!}
           open={quickAddOpen}
-          onClose={() => setQuickAddOpen(false)}
+          onClose={() => {
+            setQuickAddOpen(false);
+            setQuickAddGroup(null);
+          }}
         />
       )}
 
@@ -826,17 +882,11 @@ function Shell() {
           setDeleteOpen(false);
           setDeleteConfirmText("");
         }}
-        title={store.mode === "device" ? "Delete device data" : "Delete account"}
+        title="Delete account"
       >
         <div className="space-y-4">
           <p className="leading-relaxed text-muted">
-            {store.mode === "device" ? (
-              <>
-                This permanently deletes every group stored on this device.
-                There is no backup and no undo. Export CSVs first if you
-                want a record.
-              </>
-            ) : store.mode === "cloud" ? (
+            {store.mode === "cloud" ? (
               <>
                 This permanently deletes your account and profile — name,
                 email and UPI ID. Expenses and settlements you took part in
@@ -883,15 +933,6 @@ function Shell() {
               (store.mode === "cloud" && deleteConfirmText.trim() !== "DELETE")
             }
             onClick={async () => {
-              if (store.mode === "device") {
-                store.deleteDeviceData();
-                setDeleteOpen(false);
-                setSelectedGroupId(null);
-                setView("home");
-                toast.success("Device data deleted");
-                router.replace("/login");
-                return;
-              }
               if (store.mode === "cloud") {
                 setDeleting(true);
                 try {
@@ -926,15 +967,13 @@ function Shell() {
               ? deleting
                 ? "Deleting…"
                 : "Delete my account"
-              : store.mode === "device"
-                ? "Delete everything on this device"
-                : "Clear demo data"}
+              : "Clear demo data"}
           </button>
           <button
             onClick={() => setDeleteOpen(false)}
             className="flex h-12 w-full items-center justify-center font-semibold"
           >
-            {store.mode === "device" ? "Keep my groups" : "Keep my account"}
+            Keep my account
           </button>
         </div>
       </Sheet>
