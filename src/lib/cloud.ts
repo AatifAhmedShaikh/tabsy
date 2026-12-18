@@ -652,3 +652,109 @@ export async function cloudUpdateProfile(
     p_flags: patch.theme ? { theme: patch.theme } : null,
   });
 }
+
+// --- device-mode import ----------------------------------------------------
+
+export interface DeviceImportResult {
+  importedGroupIds: string[];
+  expenses: number;
+  settlements: number;
+  /** Human-readable per-item failures; the group itself may still import. */
+  failures: string[];
+}
+
+/**
+ * Copy device-only groups into the signed-in account: create the group,
+ * re-add everyone else as placeholders, then replay expenses and
+ * settlements through the same RPCs the app uses (so server-side money
+ * validation applies exactly as if they were typed in). Deleted expenses
+ * and voided settlements are skipped — history that was undone on the
+ * device stays undone. Caller tracks which device groups imported so a
+ * retry never duplicates a group.
+ */
+export async function importDeviceGroups(
+  supabase: SupabaseClient,
+  user: User,
+  device: TabsyState,
+  groupIds: string[],
+): Promise<DeviceImportResult> {
+  const result: DeviceImportResult = {
+    importedGroupIds: [],
+    expenses: 0,
+    settlements: 0,
+    failures: [],
+  };
+  for (const group of device.groups.filter((g) => groupIds.includes(g.id))) {
+    try {
+      const cloudGroupId = await cloudCreateGroup(supabase, {
+        name: group.name,
+        emoji: group.emoji,
+        color: group.color,
+        type: group.type,
+        currency: group.currency,
+        placeholderNames: [],
+      });
+      // Map device member ids to cloud member ids.
+      const memberMap = new Map<string, string>();
+      const { data: mine, error: mineError } = await supabase
+        .from("group_members")
+        .select("id")
+        .eq("group_id", cloudGroupId)
+        .eq("user_id", user.id)
+        .single();
+      fail(mineError);
+      const you = group.members.find((m) => m.isYou);
+      if (you) memberMap.set(you.id, (mine as { id: string }).id);
+      for (const member of group.members.filter((m) => !m.isYou)) {
+        memberMap.set(member.id, await cloudAddPlaceholder(supabase, cloudGroupId, member.name));
+      }
+      const mapId = (id: string) => memberMap.get(id) ?? id;
+
+      for (const expense of device.expenses.filter(
+        (e) => e.groupId === group.id && !e.deletedAt,
+      )) {
+        try {
+          await cloudCreateExpense(supabase, {
+            ...expense,
+            groupId: cloudGroupId,
+            paidByMemberId: mapId(expense.paidByMemberId),
+            createdByMemberId: mapId(expense.createdByMemberId),
+            splits: expense.splits.map((s) => ({ ...s, memberId: mapId(s.memberId) })),
+          });
+          result.expenses += 1;
+        } catch (e) {
+          result.failures.push(
+            `${group.name}: expense "${expense.description}" was not imported (${e instanceof Error ? e.message : "unknown error"}).`,
+          );
+        }
+      }
+      for (const settlement of device.settlements.filter(
+        (s) => s.groupId === group.id && !s.voidedAt,
+      )) {
+        try {
+          await cloudRecordSettlement(supabase, {
+            ...settlement,
+            groupId: cloudGroupId,
+            fromMemberId: mapId(settlement.fromMemberId),
+            toMemberId: mapId(settlement.toMemberId),
+            recordedByMemberId: mapId(settlement.recordedByMemberId),
+          });
+          result.settlements += 1;
+        } catch (e) {
+          result.failures.push(
+            `${group.name}: a settlement was not imported (${e instanceof Error ? e.message : "unknown error"}).`,
+          );
+        }
+      }
+      if (group.archivedAt) {
+        await cloudArchiveGroup(supabase, cloudGroupId).catch(() => undefined);
+      }
+      result.importedGroupIds.push(group.id);
+    } catch (e) {
+      result.failures.push(
+        `${group.name} was not imported (${e instanceof Error ? e.message : "unknown error"}). It stays on this device.`,
+      );
+    }
+  }
+  return result;
+}

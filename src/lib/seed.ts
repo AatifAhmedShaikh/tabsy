@@ -63,10 +63,10 @@ export function seedState(): TabsyState {
     currency: "INR",
     createdAt: isoDaysAgo(46, 11),
     members: [
-      { id: "you", name: "You", isYou: true, upiId: "aatif@okaxis", joinedAt: isoDaysAgo(46, 11) },
-      { id: "riya", name: "Riya", upiId: "riya.sharma@okhdfcbank", joinedAt: isoDaysAgo(46, 12) },
-      { id: "kabir", name: "Kabir", upiId: "kabir.m@okicici", joinedAt: isoDaysAgo(45, 9) },
-      { id: "meera", name: "Meera", upiId: "meera.n@oksbi", joinedAt: isoDaysAgo(45, 18) },
+      { id: "you", name: "You", isYou: true, upiId: "you@demo.invalid", joinedAt: isoDaysAgo(46, 11) },
+      { id: "riya", name: "Riya", upiId: "riya@demo.invalid", joinedAt: isoDaysAgo(46, 12) },
+      { id: "kabir", name: "Kabir", upiId: "kabir@demo.invalid", joinedAt: isoDaysAgo(45, 9) },
+      { id: "meera", name: "Meera", upiId: "meera@demo.invalid", joinedAt: isoDaysAgo(45, 18) },
     ],
   };
 
@@ -79,11 +79,11 @@ export function seedState(): TabsyState {
     currency: "INR",
     createdAt: isoDaysAgo(12, 21),
     members: [
-      { id: "you", name: "You", isYou: true, upiId: "aatif@okaxis", joinedAt: isoDaysAgo(12, 21) },
-      { id: "aman", name: "Aman", upiId: "aman.k@okhdfcbank", joinedAt: isoDaysAgo(12, 21) },
-      { id: "riya", name: "Riya", upiId: "riya.sharma@okhdfcbank", joinedAt: isoDaysAgo(12, 22) },
-      { id: "kabir", name: "Kabir", upiId: "kabir.m@okicici", joinedAt: isoDaysAgo(11, 10) },
-      { id: "meera", name: "Meera", upiId: "meera.n@oksbi", joinedAt: isoDaysAgo(11, 13) },
+      { id: "you", name: "You", isYou: true, upiId: "you@demo.invalid", joinedAt: isoDaysAgo(12, 21) },
+      { id: "aman", name: "Aman", upiId: "aman@demo.invalid", joinedAt: isoDaysAgo(12, 21) },
+      { id: "riya", name: "Riya", upiId: "riya@demo.invalid", joinedAt: isoDaysAgo(12, 22) },
+      { id: "kabir", name: "Kabir", upiId: "kabir@demo.invalid", joinedAt: isoDaysAgo(11, 10) },
+      { id: "meera", name: "Meera", upiId: "meera@demo.invalid", joinedAt: isoDaysAgo(11, 13) },
       { id: "sana", name: "Sana", placeholder: true, joinedAt: isoDaysAgo(11, 13) },
     ],
   };
@@ -98,8 +98,8 @@ export function seedState(): TabsyState {
     createdAt: isoDaysAgo(20, 16),
     lastCurrencyUsed: "AED",
     members: [
-      { id: "you", name: "You", isYou: true, upiId: "aatif@okaxis", joinedAt: isoDaysAgo(20, 16) },
-      { id: "zoya", name: "Zoya", upiId: "zoya.a@okaxis", joinedAt: isoDaysAgo(20, 17) },
+      { id: "you", name: "You", isYou: true, upiId: "you@demo.invalid", joinedAt: isoDaysAgo(20, 16) },
+      { id: "zoya", name: "Zoya", upiId: "zoya@demo.invalid", joinedAt: isoDaysAgo(20, 17) },
       { id: "farhan", name: "Farhan", placeholder: true, joinedAt: isoDaysAgo(20, 17) },
     ],
   };
@@ -172,7 +172,7 @@ export function seedState(): TabsyState {
   ];
 
   return {
-    profile: { name: "Aatif", upiId: "aatif@okaxis", defaultCurrency: "INR", theme: "system" },
+    profile: { name: "You", upiId: "you@demo.invalid", defaultCurrency: "INR", theme: "system" },
     groups: [flat, goa, dubai],
     expenses,
     settlements,
