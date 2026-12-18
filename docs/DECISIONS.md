@@ -199,3 +199,21 @@ win over features (6), which win over design (8) and growth loops (6.12).
     is deferred: it needs per-request nonces through the proxy plus
     verification that Next hydration, the OG route and static pages all
     still work — worth doing, not worth rushing alongside mode changes.
+
+12. **Device-only entry removed; contacts stay local.** Sign-in is the
+    only entry (email link/code); `/app` signed out redirects to
+    `/login`. Groups left over from device-only mode are never deleted
+    silently: the login page notices them, sign-in offers the existing
+    one-tap import, and the You tab can delete the device copies.
+    Contact syncing (People tab, add-friend suggestions) stores picked
+    or pasted contacts in localStorage only — no `contacts` table, no
+    migration 0005. Phone numbers of people who never joined Tabsy do
+    not belong on our servers, and a server copy would need its own
+    consent, retention and deletion story. Trade-off: contacts do not
+    sync across the user's own devices in v1; revisit only with a
+    clear need. Contact Picker API is Android Chrome only; iOS Safari
+    gets paste-a-list and manual add, with honest copy. People identity
+    across groups is the normalised name (surname initials separate
+    same-name friends). Light page background is `#F2F0EB` exactly
+    (Aatif's call); adjacent surface/line tokens retuned to match,
+    contrast re-verified AA.

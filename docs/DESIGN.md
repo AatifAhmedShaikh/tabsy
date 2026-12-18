@@ -35,13 +35,13 @@ never lorem ipsum, never round placeholder numbers.
 | Token | Value | Use |
 |---|---|---|
 | Ink | `#14213D` | Text, deep navy. Also text on Mango and on every group colour. |
-| Page | `#F6F1E8` | Warm paper app background |
+| Page | `#F2F0EB` | App background (exact value set by Aatif) |
 | Surface | `#FFFDF8` | Cards, group tiles |
-| Surface 2 | `#EFE8DA` | Inset fills, segmented tracks |
+| Surface 2 | `#EAE6DC` | Inset fills, segmented tracks |
 | Sheet | `#FFFDF8` | Sheets and dialogs |
 | Input | `#FFFFFF` | Text fields (brightest layer, strong border) |
-| Line | `#E0D7C4` | 1px dividers and card borders |
-| Line strong | `#C9BDA1` | Input and chip borders |
+| Line | `#DDD8CB` | 1px dividers and card borders |
+| Line strong | `#C2B9A6` | Input and chip borders |
 | Muted | `#4E576B` | Secondary text and placeholders (never faded further) |
 | Mango | `#FFB400` | Brand and primary actions, always with Ink text. Never used as text or an icon colour on light surfaces — it fails contrast there. |
 | Owed | `#0F6E47` | "You are owed" amounts and markers |
@@ -285,9 +285,11 @@ and never claims a payment succeeded.
   pays whom" update using the real money module. Client-side only, nothing
   stored. One primary button: "Start a group". Below the fold, plain rows of
   true statements, no icons, no cards.
-- **Sign-in:** a bottom sheet over the current page, not a separate page.
-  "Continue with email" and "Continue on this device"; email reveals one field,
-  then the 6-digit code field. In in-app browsers, email comes first.
+- **Sign-in:** a dedicated page. Email link/code only — no password, no
+  device-only entry. Leftover device groups from before are noticed here
+  and imported after sign-in, never deleted silently.
+- **People:** everyone across your groups with per-currency totals vs
+  you; synced contacts below, stored on the device only.
 - **Balances:** each member's net as plain rows with avatar, name and words.
   Then "Simplest way to settle" ("Aman pays Riya ₹1,200"), each line with a
   Settle button when you are involved. A collapsed "Who owes whom" list shows

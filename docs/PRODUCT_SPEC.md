@@ -44,7 +44,7 @@ Playwright tests count the steps for the first three journeys.
 
 ## Auth and onboarding
 
-- **Email OTP, or device-only entry with no account.** No passwords.
+- **Email link/code sign-in only.** No passwords, no device-only entry.
   Google sign-in was removed. The OTP email shows a 6-digit
   code entered in-app, with `autocomplete="one-time-code"`, numeric keypad,
   auto-submit on the sixth digit, a resend cooldown, a "check spam" hint,

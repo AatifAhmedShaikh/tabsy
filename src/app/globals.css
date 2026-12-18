@@ -7,13 +7,13 @@
  */
 :root {
   --ink: #14213d;
-  --page: #f6f1e8;
+  --page: #f2f0eb;
   --surface: #fffdf8;
-  --surface-2: #efe8da;
+  --surface-2: #eae6dc;
   --sheet: #fffdf8;
   --input: #ffffff;
-  --line: #e0d7c4;
-  --line-strong: #c9bda1;
+  --line: #ddd8cb;
+  --line-strong: #c2b9a6;
   --muted: #4e576b;
   --mango: #ffb400;
   --owed: #0f6e47;

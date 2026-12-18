@@ -9,6 +9,30 @@ release ships.
 
 ### Added
 
+- People tab (bottom nav is now Home, Activity, +, People, You):
+  everyone across your groups with per-currency totals vs you, shared
+  groups, WhatsApp remind and quick-add expense. Contact syncing via
+  the Contact Picker (Android Chrome) or paste-a-list (iOS), stored
+  only on the device; one-tap friend suggestions in create-group and
+  add-person flows, recently added first.
+- Frictionless expense entry: repeat-last-expense, recent description
+  chips, last payer/split/participants remembered per group, and a
+  Home settle nudge for whoever owes you most.
+
+### Removed
+
+- "Continue on this device" entry. Sign-in is the only way in;
+  leftover device groups are noticed on the login page and can be
+  imported after sign-in or deleted from the You tab — never deleted
+  silently.
+
+### Changed
+
+- Light page background is now `#F2F0EB` exactly, with surface/line
+  tokens retuned to match (contrast re-verified AA).
+
+### Added
+
 - Haptic feedback (Vibration API) for major actions: nav taps, saves,
   settlement success and the ALL SQUARE moment, errors, toggles, and
   landing widget interactions. On/off switch in the You tab
@@ -25,8 +49,8 @@ release ships.
 
 ### Removed
 
-- Google sign-in. Entry is email link/code or "Continue on this device"
-  only; no OAuth client to configure.
+- Google sign-in. Entry is email link/code only; no OAuth client
+  to configure.
 
 ### Added
 

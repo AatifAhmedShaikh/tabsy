@@ -15,9 +15,9 @@ you paid, and you confirm.
 
 - **Groups with their own colour.** A Goa trip, a flat, a dinner crew — each
   group gets a colour and an emoji, so it feels like its own chat.
-- **Friends before accounts.** Add people by name and start recording expenses
-  before anyone else has joined. When they open your invite link, they claim
-  their name and keep the history.
+- **Friends before accounts.** Sync contacts or add people by name and
+  start recording expenses before anyone else has joined; the People
+  tab totals where you stand with each person across every group.
 - **Fast expense entry.** Amount, description, done. Equal split by default;
   exact, percentage and shares when you need them. Payer, participants, date,
   category and note are one tap away, never in the way.
@@ -37,15 +37,16 @@ you paid, and you confirm.
 - **Installable.** Tabsy is a PWA. Add it to your home screen and long-press
   for "Add expense".
 
-Sign-in is a 6-digit email code, or use Tabsy on one device with no
-account at all. No passwords.
+Sign-in is an email link/code. No passwords. Sync your contacts once
+and adding friends to a group is one tap.
 
 ## Status
 
 The product is four pages. `/` explains what Tabsy is, the problem it
 solves and how to use it, with a live interactive demo (made-up data,
-nothing saved). `/login` is the dedicated sign-in page — email link/code or
-continue on this device, no password. `/app` is the real app only: signed out it
+nothing saved). `/login` is the dedicated sign-in page — email link/code,
+no password. `/app` is the real app only (Home, Activity, +, People,
+You): signed out it
 redirects to `/login`, signed in every read is RLS-scoped to your
 memberships and every write goes through the Postgres RPCs in
 `supabase/migrations`. Everything else — profile and settings in the You
