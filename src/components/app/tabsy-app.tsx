@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -39,6 +39,12 @@ import { CreateGroupSheet, InviteSheet } from "./create-group";
 import { AddExpenseSheet } from "./add-expense";
 import { AppSkeleton } from "./app-skeleton";
 import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  haptic,
+  hapticsEnabled,
+  setHapticsEnabled,
+  subscribeHaptics,
+} from "@/lib/haptics";
 
 type View = "home" | "activity" | "you";
 
@@ -71,6 +77,11 @@ function Shell() {
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [mountedAt] = useState(() => Date.now());
+  const hapticsOn = useSyncExternalStore(
+    subscribeHaptics,
+    hapticsEnabled,
+    () => true,
+  );
 
   const { state } = store;
 
@@ -234,8 +245,9 @@ function Shell() {
                   toast.success(`Imported ${groups} ${groups === 1 ? "group" : "groups"}`, {
                     description: "They are in your account now. The device copies stay untouched.",
                   });
-                for (const failure of failures) toast.error("Import incomplete", { description: failure });
+                for (const failure of failures) { haptic("error"); toast.error("Import incomplete", { description: failure }); }
               } catch (e) {
+                haptic("error");
                 toast.error("Import failed", {
                   description: e instanceof Error ? e.message : "Your device groups are untouched. Try again.",
                 });
@@ -466,6 +478,34 @@ function Shell() {
           </div>
         </div>
 
+        <div className="flex items-center justify-between gap-4 rounded-[14px] bg-surface px-4 py-3">
+          <span>
+            <span className="block font-medium">Haptics</span>
+            <span className="mt-0.5 block text-[13px] leading-snug text-muted">
+              Small vibrations for taps and saves. Support varies by
+              device and browser — iPhone Safari can&rsquo;t vibrate
+              websites, so this does nothing there.
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={hapticsOn}
+            aria-label="Haptics"
+            onClick={() => {
+              const next = !hapticsOn;
+              setHapticsEnabled(next);
+              // Preview the buzz when switching on; switching off is silent.
+              if (next) haptic("toggle");
+            }}
+            className={`relative h-8 w-14 shrink-0 rounded-full transition ${hapticsOn ? "bg-mango" : "bg-surface2 border border-linestrong"}`}
+          >
+            <span
+              className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${hapticsOn ? "left-7" : "left-1"}`}
+            />
+          </button>
+        </div>
+
         <label className="flex items-center justify-between rounded-[14px] bg-surface px-4 py-3">
           <span className="font-medium">Default currency for new groups</span>
           <select
@@ -687,6 +727,7 @@ function Shell() {
             <button
               key={item.value}
               onClick={() => {
+                haptic("tap");
                 setSelectedGroupId(null);
                 setView(item.value);
               }}
@@ -699,7 +740,11 @@ function Shell() {
           ))}
           <div className="flex items-start justify-center justify-self-center">
             <button
-              onClick={() => (lastGroup ? setQuickAddOpen(true) : setCreateOpen(true))}
+              onClick={() => {
+                haptic("select");
+                if (lastGroup) setQuickAddOpen(true);
+                else setCreateOpen(true);
+              }}
               aria-label="Add expense"
               className="-mt-4 flex h-14 w-14 items-center justify-center rounded-full bg-mango text-navy shadow-[var(--shadow-sheet)] transition active:translate-y-px"
             >
@@ -708,6 +753,7 @@ function Shell() {
           </div>
           <button
             onClick={() => {
+              haptic("tap");
               setSelectedGroupId(null);
               setView("you");
             }}
@@ -852,6 +898,7 @@ function Shell() {
                   await store.deleteAccount();
                 } catch (error) {
                   setDeleting(false);
+                  haptic("error");
                   toast.error("Account not deleted", {
                     description:
                       error instanceof Error

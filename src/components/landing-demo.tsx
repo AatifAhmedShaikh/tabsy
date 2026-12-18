@@ -9,6 +9,7 @@ import { computeBalances, suggestSettlements } from "@/lib/money/balances";
 import { formatMoney, } from "@/lib/money/format";
 import { parseMoneyInput } from "@/lib/money/parse";
 import type { Member } from "@/lib/types";
+import { haptic } from "@/lib/haptics";
 
 const MEMBERS: Member[] = [
   { id: "you", name: "You", isYou: true, joinedAt: "" },
@@ -169,7 +170,7 @@ export function LandingDemo() {
           {MEMBERS.map((m) => (
             <button
               key={m.id}
-              onClick={() => { setInteracted(true); setPayer(m.id); }}
+              onClick={() => { haptic("select"); setInteracted(true); setPayer(m.id); }}
               aria-pressed={payer === m.id}
               className={`h-10 rounded-full border px-4 text-sm font-medium transition ${
                 payer === m.id
@@ -186,7 +187,7 @@ export function LandingDemo() {
           {PRESETS.map((p) => (
             <button
               key={p.label}
-              onClick={() => add(p.label, p.emoji, p.amountMinor)}
+              onClick={() => { haptic("tap"); add(p.label, p.emoji, p.amountMinor); }}
               className="inline-flex h-10 w-auto shrink-0 items-center gap-1.5 self-start rounded-full bg-surface2 px-3.5 text-sm font-medium text-ink transition active:translate-y-px"
             >
               <Plus size={15} strokeWidth={2} />

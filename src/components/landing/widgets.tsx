@@ -6,6 +6,7 @@ import { splitEqual } from "@/lib/money/split";
 import { convertMinor } from "@/lib/money/fx";
 import { formatMoney } from "@/lib/money/format";
 import { indicativeRate } from "@/lib/fx-rates";
+import { haptic } from "@/lib/haptics";
 
 function WidgetShell({
   color,
@@ -66,6 +67,8 @@ export function SplitWidget() {
         step={50}
         value={amount}
         onChange={(e) => setAmount(Number(e.target.value))}
+        onPointerUp={() => haptic("tap")}
+        onKeyUp={() => haptic("tap")}
         className="mt-2 w-full accent-[#14213D]"
         aria-valuetext={formatMoney(amount * 100, "INR")}
       />
@@ -83,6 +86,8 @@ export function SplitWidget() {
         step={1}
         value={people}
         onChange={(e) => setPeople(Number(e.target.value))}
+        onPointerUp={() => haptic("tap")}
+        onKeyUp={() => haptic("tap")}
         className="mt-2 w-full accent-[#14213D]"
       />
       <p className="mt-4 text-sm font-medium text-muted">Who paid?</p>
@@ -90,7 +95,7 @@ export function SplitWidget() {
         {members.map((name, i) => (
           <button
             key={name}
-            onClick={() => setPayerIndex(i)}
+            onClick={() => { haptic("select"); setPayerIndex(i); }}
             aria-pressed={payer === i}
             className={`h-9 rounded-full border px-3.5 text-sm font-medium transition active:translate-y-px ${
               payer === i
@@ -141,6 +146,7 @@ export function CurrencyWidget() {
   const shares = splitEqual(inrMinor, ["you", "riya", "kabir", "meera"]);
 
   function pick(currency: (typeof TRIP_CURRENCIES)[number]) {
+    haptic("select");
     setSelected(currency);
     setAmount(currency.preset);
   }
@@ -183,6 +189,8 @@ export function CurrencyWidget() {
         step={selected.step}
         value={amount}
         onChange={(e) => setAmount(Number(e.target.value))}
+        onPointerUp={() => haptic("tap")}
+        onKeyUp={() => haptic("tap")}
         className="mt-2 w-full accent-[#14213D]"
       />
       <div className="mt-auto pt-5">
@@ -264,7 +272,7 @@ export function SettleWidget() {
             </p>
             <div className="mt-2.5 flex gap-2">
               <button
-                onClick={() => setPaid(true)}
+                onClick={() => { haptic("settle"); setPaid(true); }}
                 className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[14px] bg-mango font-semibold text-navy transition active:translate-y-px"
               >
                 <Check size={18} aria-hidden="true" /> Yes, I paid

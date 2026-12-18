@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
+import { haptic } from "@/lib/haptics";
 
 export type ThemeChoice = "light" | "dark";
 
@@ -61,6 +62,7 @@ export function ThemeToggle({
       aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
       aria-pressed={theme === "dark"}
       onClick={() => {
+        haptic("toggle");
         applyTheme(next);
         setTick((n) => n + 1);
         onChange?.(next);
