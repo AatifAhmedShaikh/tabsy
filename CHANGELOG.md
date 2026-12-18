@@ -7,6 +7,23 @@ release ships.
 
 ## [Unreleased]
 
+### Fixed
+
+- Exhaustive-test defect batch (migration `0009_defect_fixes.sql`,
+  apply before deploying): stray `) : (` text in the Balances settle
+  plan; duplicate members blocked by normalised name in create-group,
+  add-person, the store and `add_placeholder_member` (surname initial
+  still distinguishes same-name people); all 38 database currencies
+  offered in every picker (shared searchable `CurrencyPicker`);
+  Theme "System" no longer stuck on a previous explicit choice;
+  cross-currency netting guidance frozen with progress until all
+  offsets are recorded; FAB add-expense sheet names its group and can
+  switch groups; repeat-last preserves split weights; void settlement
+  needs confirmation; insights bars respond to tap; header Settle up
+  defaults to the payment that settles you; 360px group view no
+  longer overflows; `merge_members` repoints confirmed-by and
+  settle-link references; deleted owners demoted to member.
+
 ### Added
 
 - Standout stack (migration `0008_standout_stack.sql`, apply before
