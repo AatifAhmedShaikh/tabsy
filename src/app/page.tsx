@@ -48,8 +48,12 @@ const STEPS = [
 
 const FACTS = [
   {
-    title: "Friends can be added by name, before they join",
-    body: "Add Sana to the Goa group today and record what she owes. When she is ready, send her the invite link and she joins the group.",
+    title: "Unlimited expenses. No ads. No paywall.",
+    body: "No daily expense cap on the day your trip produces twelve bills, no ads between you and your balances, and search, charts and multi-currency are not locked behind a subscription. Everything Tabsy does is free for friend groups.",
+  },
+  {
+    title: "Friends can settle without an account",
+    body: "Add Sana by name today. When it is time to settle, send her a settle link: she sees only what she owes, pays over UPI, Venmo or Cash App, and taps \u201cI have paid\u201d. You confirm, the balance clears — she never had to download anything.",
   },
   {
     title: "Tabsy records payments. It never holds money",
@@ -61,12 +65,17 @@ export default function LandingPage() {
   return (
     <div>
       <header className="sticky top-0 z-40 border-b border-line bg-page pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex w-full max-w-[1120px] items-center justify-between px-5 py-3 sm:px-8">
-        <Logo size={30} />
-        <nav className="flex items-center gap-2 sm:gap-3">
+        {/* One line at 360-390px: icon-only logo below 431px (the wordmark
+            plus "Continue as <name>" plus both CTAs cannot share 360px),
+            tighter padding/type, no wrapping anywhere. */}
+        <div className="mx-auto flex w-full max-w-[1120px] flex-nowrap items-center justify-between gap-2 px-4 py-3 sm:px-8">
+        <span className="shrink-0 [&_.font-display]:max-[430px]:hidden">
+          <Logo size={30} />
+        </span>
+        <nav className="flex min-w-0 flex-nowrap items-center gap-1.5 sm:gap-3">
           <a
             href="#demo"
-            className="hidden h-11 items-center rounded-full px-4 font-medium text-ink sm:inline-flex"
+            className="hidden h-11 items-center whitespace-nowrap rounded-full px-4 font-medium text-ink sm:inline-flex"
           >
             Try the demo
           </a>
@@ -74,7 +83,7 @@ export default function LandingPage() {
           <SessionCta />
           <Link
             href="/login?mode=signup&next=/app%3Fnew%3D1"
-            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy transition active:translate-y-px"
+            className="inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-mango px-4 text-[15px] font-semibold text-navy transition active:translate-y-px sm:px-5 sm:text-base"
           >
             Start a group
           </Link>
@@ -118,9 +127,12 @@ export default function LandingPage() {
               </a>
             </div>
             <p className="mt-4 text-sm text-muted">
-              Free for friend groups. Username and password — no email codes.
-              Sync your contacts and adding friends is one tap. Works in
-              the browser, installs to your home screen.
+              <strong className="font-semibold text-ink">
+                Unlimited expenses. No ads. No paywall.
+              </strong>{" "}
+              Username and password — no email codes. Friends without the
+              app settle from a link, no account needed. Works in the
+              browser, installs to your home screen.
             </p>
             <p className="mt-6 text-sm font-medium text-muted">
               The phone is live — tap a preset and watch the balances move.
