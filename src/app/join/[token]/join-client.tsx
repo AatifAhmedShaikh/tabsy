@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Logo } from "@/components/primitives";
-import { AuthSheet } from "@/components/app/auth-sheet";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
 import { hexFromColorKey } from "@/lib/cloud";
@@ -48,7 +47,6 @@ export function JoinClient({
     isSupabaseConfigured ? "loading" : "demo",
   );
   const [signedIn, setSignedIn] = useState(false);
-  const [authOpen, setAuthOpen] = useState(false);
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
@@ -179,13 +177,12 @@ export function JoinClient({
               {joining ? "Joining…" : `Join ${groupName}`}
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => setAuthOpen(true)}
+            <Link
+              href={`/login?next=${encodeURIComponent(`/join/${token}`)}`}
               className="mt-6 flex h-[52px] items-center justify-center rounded-[14px] bg-mango font-semibold text-navy transition active:translate-y-px"
             >
               Sign in to join {groupName}
-            </button>
+            </Link>
           )}
           <p className="mt-3 text-center text-sm text-muted">
             By continuing you agree to the{" "}
@@ -199,11 +196,6 @@ export function JoinClient({
         Link expired or already used? Ask whoever invited you for a fresh one.
       </p>
 
-      <AuthSheet
-        open={authOpen}
-        onClose={() => setAuthOpen(false)}
-        nextPath={`/join/${token}`}
-      />
     </main>
   );
 }

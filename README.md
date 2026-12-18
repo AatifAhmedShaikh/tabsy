@@ -41,16 +41,16 @@ Sign-in is Google or a 6-digit email code. No passwords.
 
 ## Status
 
-The product UI, money engine, database, auth and sync are built. With a
-Supabase project connected (see [docs/SETUP.md](docs/SETUP.md)), signing in
-— Google or a 6-digit email code, no password — switches the app from demo
-data to your real groups: every read is RLS-scoped to your memberships and
-every write goes through the Postgres RPCs in `supabase/migrations`.
-Signed out (or with no Supabase keys configured), the app runs in
-local-first demo mode: groups live in your browser with realistic seed
-data, clearly labelled, and every flow — expenses, splits, currency
-conversion, settling, invites, wrap-up — works end to end on one device.
-Demo groups are never uploaded to an account.
+The product is four pages. `/` explains what Tabsy is, the problem it
+solves and how to use it, with a live interactive demo (made-up data,
+nothing saved). `/login` is the dedicated sign-in page — Google or email
+link/code, no password. `/app` is the real app only: signed out it
+redirects to `/login`, signed in every read is RLS-scoped to your
+memberships and every write goes through the Postgres RPCs in
+`supabase/migrations`. Everything else — profile and settings in the You
+tab, `/join/[token]` invites, privacy and terms — hangs off those.
+Seed/demo data appears only in the landing demo and in local builds with
+no Supabase keys (clearly labelled dev demo); it is never uploaded.
 
 ## Stack
 
@@ -86,10 +86,10 @@ npm run dev
 
 Open http://localhost:3000.
 
-Without Supabase keys the app runs in a local-first demo mode: the full
-product surface works against local data so it can be reviewed and deployed,
-but accounts and shared data need a real project. The demo is labelled as a
-demo in the UI.
+Without Supabase keys `/app` runs a clearly labelled dev demo on seed
+data so the full surface can be reviewed locally; `/login` explains that
+sign-in is not connected. With keys configured (production), `/app`
+requires sign-in and shows only real account data.
 
 ### Environment variables
 
@@ -135,7 +135,7 @@ including zero-decimal (JPY) and three-decimal (KWD) currencies.
 
 ```
 src/
-  app/            Routes: landing, groups, join, profile, OG images
+  app/            Routes: landing, login, app, join, OG images
   components/     UI, themed to the tokens in docs/DESIGN.md
   lib/
     money/        Parsing, formatting, splits, FX conversion, balances,

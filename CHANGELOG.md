@@ -7,6 +7,16 @@ release ships.
 
 ## [Unreleased]
 
+### Changed
+
+- Restructured into four pages: `/` landing (what it is, the problem, how
+  to use it, live demo), `/login` dedicated sign-in (Google + email
+  link/code, `?next=` respected), `/app` real app only — signed out
+  redirects to `/login`, demo data lives only in the landing demo (seed
+  data remains for unconfigured local builds, labelled dev demo), and
+  empty states now placeholder what belongs in each tab. Join links send
+  signed-out visitors through `/login?next=/join/<token>` and back.
+
 ### Added
 
 - Auth and cloud sync: sign-in sheet (6-digit email OTP and Google OAuth),

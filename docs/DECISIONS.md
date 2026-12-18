@@ -164,3 +164,16 @@ win over features (6), which win over design (8) and growth loops (6.12).
    previews expose no member names to anonymous callers (by design in the
    RPC), so placeholder claiming from the join page is not offered; a
    joiner gets a fresh membership and the group merges history afterwards.
+
+10. **Four-page structure; demo leaves the app.** The product is `/`
+    (landing + live demo), `/login` (dedicated sign-in), `/app` (real app
+    only) and everything else (You-tab settings, join, legal). The earlier
+    dual-mode app — demo data behind a banner for signed-out visitors —
+    blurred what was real; now a configured build never seeds `/app`:
+    signed out redirects to `/login?next=…` (deep-link params preserved),
+    sign-out returns to `/login`, and seed data survives only in the
+    landing demo and unconfigured local builds, labelled dev demo. The
+    store exposes `authChecked` so the gate never flashes demo or empty
+    states while the session resolves. Email sign-in copy covers both
+    link and code because the default Supabase template may send either;
+    the link returns via `/auth/callback` to the same `next` path.

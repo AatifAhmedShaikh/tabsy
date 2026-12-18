@@ -245,12 +245,32 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
             )}
 
             {expenses.length === 0 ? (
-              <EmptyState
-                line={`No expenses yet. Add the first one — ${suggestions.join(", ").toLowerCase()} are the usual starts for a ${group.type === "other" ? "group" : group.type}.`}
-                action={
-                  <PrimaryButton onClick={() => setAddOpen(true)}>Add the first expense</PrimaryButton>
-                }
-              />
+              <div className="mt-4 space-y-3">
+                <div className="rounded-[20px] border border-dashed border-line px-5 py-6">
+                  <p className="font-display text-[20px] font-bold">Expenses will stack up here</p>
+                  <p className="mt-1.5 max-w-[52ch] leading-relaxed text-muted">
+                    Every bill this group splits lands in this list, newest
+                    first, with who paid and how it was divided.{" "}
+                    {suggestions.join(", ")} are the usual starts for a{" "}
+                    {group.type === "other" ? "group" : group.type}.
+                  </p>
+                  <div className="mt-4">
+                    <PrimaryButton onClick={() => setAddOpen(true)}>Add the first expense</PrimaryButton>
+                  </div>
+                </div>
+                {["Who paid · split equally · amount", "Settlements show here too, once someone pays up"].map(
+                  (row) => (
+                    <div
+                      key={row}
+                      className="flex items-center gap-3.5 rounded-[16px] border border-dashed border-line px-4 py-3.5 text-sm text-muted"
+                      aria-hidden="true"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface">🧾</span>
+                      {row}
+                    </div>
+                  ),
+                )}
+              </div>
             ) : (
               grouped.map(([date, dayEntries]) => (
                 <section key={date} className="mt-6">
