@@ -10,5 +10,16 @@ export function createClient() {
   return createBrowserClient(
     publicEnv.NEXT_PUBLIC_SUPABASE_URL,
     publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    {
+      auth: {
+        // Stay signed in on this device until the user logs out: the
+        // session is persisted (cookies via @supabase/ssr, so the proxy
+        // and server components see it too) and refreshed automatically
+        // before it expires.
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+    },
   );
 }

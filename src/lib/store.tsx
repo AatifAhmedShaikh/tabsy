@@ -42,6 +42,7 @@ import {
   cloudCreateExpense,
   cloudCreateGroup,
   cloudCreateInvitation,
+  cloudDeleteAccount,
   cloudDeleteExpense,
   cloudRecordSettlement,
   cloudRestoreExpense,
@@ -94,7 +95,11 @@ interface Store {
   /** true when a Supabase project is configured (sign-in is possible) */
   cloudConfigured: boolean;
   userEmail: string | null;
+  /** true when a session ended without the user logging out (expiry/revoke) */
+  sessionExpired: boolean;
   signOut: () => Promise<void>;
+  /** Delete the account server-side, then clear the local session. Cloud only. */
+  deleteAccount: () => Promise<void>;
   refresh: () => Promise<TabsyState | null>;
   /** Real invite link in cloud mode; null in demo mode (caller builds demo link). */
   createInviteLink: (groupId: string) => Promise<string | null>;
@@ -152,6 +157,10 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [deviceChoice, setDeviceChoice] = useState(false);
   const [pendingDeviceGroupCount, setPendingDeviceGroupCount] = useState(0);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  // Distinguishes "user tapped Log out / deleted account" from a session
+  // that expired or was revoked underneath us.
+  const intentionalSignOut = useRef(false);
   const deviceChoiceRef = useRef(false);
   const [hydrated, setHydrated] = useState(false);
   const writeQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -223,7 +232,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     if (!isSupabaseConfigured) return;
     const supabase = getSupabase();
     let cancelled = false;
-    const handleSession = (nextUser: User | null) => {
+    const handleSession = (nextUser: User | null, event?: string) => {
       if (cancelled) return;
       const previousId = userIdRef.current;
       if ((nextUser?.id ?? null) !== previousId) {
@@ -234,6 +243,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
       }
       userIdRef.current = nextUser?.id ?? null;
       setUser(nextUser);
+      if (nextUser) setSessionExpired(false);
       if (nextUser && nextUser.id !== previousId) {
         // Entering cloud mode: device groups stay on the device, intact
         // and unmixed, until the user explicitly imports them.
@@ -241,6 +251,10 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         setState(emptyCloudState());
         setPendingDeviceGroupCount(pendingDeviceGroups().length);
       } else if (!nextUser && previousId) {
+        if (event === "SIGNED_OUT" && !intentionalSignOut.current) {
+          setSessionExpired(true);
+        }
+        intentionalSignOut.current = false;
         // Signed out: account data is cleared immediately and never
         // written to device storage. A prior device-mode choice brings
         // back the user's own on-device groups; otherwise the app
@@ -259,8 +273,8 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
       handleSession(data.session?.user ?? null);
       if (!cancelled) setAuthChecked(true);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      handleSession(session?.user ?? null);
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      handleSession(session?.user ?? null, event);
     });
     return () => {
       cancelled = true;
@@ -431,11 +445,26 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
       },
       cloudConfigured: isSupabaseConfigured,
       userEmail: user?.email ?? null,
+      sessionExpired,
       signOut: async () => {
         if (profileTimer.current) clearTimeout(profileTimer.current);
         profileTimer.current = null;
         pendingProfile.current = {};
+        intentionalSignOut.current = true;
         if (isSupabaseConfigured) await getSupabase().auth.signOut();
+      },
+      deleteAccount: async () => {
+        if (modeRef.current !== "cloud") throw new Error("Sign in first to delete your account.");
+        if (profileTimer.current) clearTimeout(profileTimer.current);
+        profileTimer.current = null;
+        pendingProfile.current = {};
+        // Server first: if the RPC fails the account still exists and
+        // the user stays signed in to retry. Only then clear the local
+        // session (the auth user is gone, so local scope — a global
+        // sign-out call would fail against a deleted user).
+        await cloudDeleteAccount(getSupabase());
+        intentionalSignOut.current = true;
+        await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
       },
       refresh,
       createInviteLink: async (groupId) => {
@@ -767,7 +796,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         setState(seedState());
       },
     }),
-    [state, ready, authChecked, mode, user, pendingDeviceGroupCount, balancesFor, pushActivity, cloudWrite, getSupabase, refresh],
+    [state, ready, authChecked, mode, user, sessionExpired, pendingDeviceGroupCount, balancesFor, pushActivity, cloudWrite, getSupabase, refresh],
   );
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
