@@ -1,0 +1,654 @@
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import {
+  GROUP_COLORS,
+  type ActivityItem,
+  type Expense,
+  type Group,
+  type Member,
+  type Settlement,
+  type TabsyState,
+} from "./types";
+
+/**
+ * Cloud data layer: reads Supabase rows (RLS-scoped to the signed-in user)
+ * and maps them onto the same TabsyState shape the demo store uses, and
+ * performs every write through the SECURITY DEFINER RPCs in
+ * supabase/migrations/0001_initial_schema.sql. Direct table writes are
+ * revoked server-side, so there is deliberately no insert/update here.
+ */
+
+// --- colour keys <-> hex -------------------------------------------------
+
+export function colorKeyFromHex(hex: string): string {
+  const match = GROUP_COLORS.find(
+    (c) => c.value.toLowerCase() === hex.toLowerCase(),
+  );
+  return match ? match.name.toLowerCase() : "mango";
+}
+
+export function hexFromColorKey(key: string): string {
+  const match = GROUP_COLORS.find((c) => c.name.toLowerCase() === key);
+  return match ? match.value : GROUP_COLORS[0].value;
+}
+
+// --- row shapes (only the columns we select) ------------------------------
+
+interface ProfileRow {
+  id: string;
+  display_name: string;
+  upi_id: string | null;
+  default_currency: string;
+  flags: { theme?: string } | null;
+}
+interface GroupRow {
+  id: string;
+  name: string;
+  emoji: string;
+  color: string;
+  type: Group["type"];
+  currency: string;
+  archived_at: string | null;
+  created_at: string;
+}
+interface MemberRow {
+  id: string;
+  group_id: string;
+  user_id: string | null;
+  display_name: string;
+  status: string;
+  joined_at: string;
+}
+interface CategoryRow {
+  id: string;
+  key: string;
+  name: string;
+}
+interface ExpenseRow {
+  id: string;
+  group_id: string;
+  paid_by_member_id: string;
+  amount_minor: number;
+  original_amount_minor: number;
+  original_currency: string;
+  fx_rate: number | string;
+  fx_rate_source: Expense["fxRateSource"];
+  description: string;
+  category_id: string | null;
+  expense_date: string;
+  note: string | null;
+  split_method: Expense["splitMethod"];
+  created_by_member_id: string;
+  version: number;
+  deleted_at: string | null;
+  created_at: string;
+}
+interface SplitRow {
+  expense_id: string;
+  member_id: string;
+  share_minor: number;
+  weight: number | null;
+}
+interface SettlementRow {
+  id: string;
+  group_id: string;
+  from_member_id: string;
+  to_member_id: string;
+  amount_minor: number;
+  original_amount_minor: number;
+  original_currency: string;
+  fx_rate: number | string;
+  method: Settlement["method"];
+  note: string | null;
+  settled_on: string;
+  status: string;
+  recorded_by_member_id: string;
+  void_reason: string | null;
+  created_at: string;
+}
+interface ActivityRow {
+  id: string;
+  group_id: string;
+  actor_member_id: string | null;
+  type: string;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+}
+interface GroupFxRow {
+  group_id: string;
+  currency: string;
+  rate: number | string;
+}
+
+function fail(error: { message: string } | null): void {
+  if (error) throw new Error(error.message);
+}
+
+const ACTIVITY_KIND: Record<string, ActivityItem["kind"]> = {
+  expense_created: "expense",
+  expense_updated: "expense",
+  expense_deleted: "expense",
+  expense_restored: "expense",
+  settlement_recorded: "settlement",
+  settlement_voided: "settlement",
+  placeholder_added: "member",
+  member_joined: "member",
+  member_claimed: "member",
+  member_renamed: "member",
+  member_removed: "member",
+  member_left: "member",
+  members_merged: "member",
+  ownership_transferred: "member",
+  invite_created: "invite",
+  invites_revoked: "invite",
+};
+
+function activityText(
+  row: ActivityRow,
+  actorName: string,
+  isActorYou: boolean,
+): { text: string; detail?: string } {
+  const who = isActorYou ? "You" : actorName;
+  const payload = row.payload ?? {};
+  const after =
+    payload.after && typeof payload.after === "object"
+      ? (payload.after as Record<string, unknown>)
+      : null;
+  const description =
+    typeof payload.description === "string"
+      ? payload.description
+      : typeof after?.description === "string"
+        ? after.description
+        : null;
+  const displayName =
+    typeof payload.display_name === "string" ? payload.display_name : null;
+  switch (row.type) {
+    case "group_created":
+      return { text: `${who} created the group` };
+    case "group_updated":
+      return { text: `${who} updated the group` };
+    case "group_archived":
+      return { text: `${who} archived the group` };
+    case "group_unarchived":
+      return { text: `${who} unarchived the group` };
+    case "expense_created":
+      return { text: `${who} added ${description ?? "an expense"}` };
+    case "expense_updated":
+      return { text: `${who} edited ${description ?? "an expense"}` };
+    case "expense_deleted":
+      return { text: `${who} deleted ${description ?? "an expense"}` };
+    case "expense_restored":
+      return { text: `${who} restored ${description ?? "an expense"}` };
+    case "settlement_recorded":
+      return { text: `${who} recorded a settlement` };
+    case "settlement_voided":
+      return {
+        text: `${who} voided a settlement`,
+        detail: typeof payload.reason === "string" ? payload.reason : undefined,
+      };
+    case "placeholder_added":
+      return {
+        text: `${who} added ${displayName ?? "someone"} by name`,
+        detail: "Not on Tabsy yet",
+      };
+    case "member_joined":
+      return { text: `${who} joined the group` };
+    case "member_claimed":
+      return { text: `${who} claimed their spot` };
+    case "member_renamed":
+      return { text: `${who} renamed a member to ${displayName ?? "a new name"}` };
+    case "member_removed":
+      return { text: `${who} removed a member` };
+    case "member_left":
+      return { text: `${who} left the group` };
+    case "members_merged":
+      return { text: `${who} merged two members` };
+    case "ownership_transferred":
+      return { text: `${who} transferred ownership` };
+    case "invite_created":
+      return { text: `${who} created an invite link` };
+    case "invites_revoked":
+      return { text: `${who} revoked invite links` };
+    case "group_rate_locked":
+      return { text: `${who} locked a trip exchange rate` };
+    case "group_rate_cleared":
+      return { text: `${who} cleared the locked rate` };
+    default:
+      return { text: `${who} made a change` };
+  }
+}
+
+/** Fetch everything the signed-in user can see, mapped to TabsyState. */
+export async function fetchCloudState(
+  supabase: SupabaseClient,
+  user: User,
+): Promise<TabsyState> {
+  const [profileRes, membershipsRes, categoriesRes] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, display_name, upi_id, default_currency, flags")
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("group_members")
+      .select("group_id")
+      .eq("user_id", user.id)
+      .eq("status", "active"),
+    supabase.from("categories").select("id, key, name"),
+  ]);
+  fail(profileRes.error);
+  fail(membershipsRes.error);
+  fail(categoriesRes.error);
+
+  const profile = profileRes.data as ProfileRow | null;
+  const categories = (categoriesRes.data ?? []) as CategoryRow[];
+  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
+  const groupIds = [
+    ...new Set(
+      ((membershipsRes.data ?? []) as { group_id: string }[]).map(
+        (m) => m.group_id,
+      ),
+    ),
+  ];
+
+  const themeFlag = profile?.flags?.theme;
+  const baseProfile: TabsyState["profile"] = {
+    name: profile?.display_name ?? "",
+    upiId: profile?.upi_id ?? "",
+    defaultCurrency: profile?.default_currency ?? "INR",
+    theme:
+      themeFlag === "light" || themeFlag === "dark" ? themeFlag : "system",
+  };
+
+  if (groupIds.length === 0) {
+    return {
+      profile: baseProfile,
+      groups: [],
+      expenses: [],
+      settlements: [],
+      activity: [],
+      lastGroupId: null,
+    };
+  }
+
+  const [groupsRes, membersRes, expensesRes, settlementsRes, activityRes, fxRes] =
+    await Promise.all([
+      supabase
+        .from("groups")
+        .select("id, name, emoji, color, type, currency, archived_at, created_at")
+        .in("id", groupIds),
+      supabase
+        .from("group_members")
+        .select("id, group_id, user_id, display_name, status, joined_at")
+        .in("group_id", groupIds),
+      supabase
+        .from("expenses")
+        .select(
+          "id, group_id, paid_by_member_id, amount_minor, original_amount_minor, original_currency, fx_rate, fx_rate_source, description, category_id, expense_date, note, split_method, created_by_member_id, version, deleted_at, created_at",
+        )
+        .in("group_id", groupIds)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("settlements")
+        .select(
+          "id, group_id, from_member_id, to_member_id, amount_minor, original_amount_minor, original_currency, fx_rate, method, note, settled_on, status, recorded_by_member_id, void_reason, created_at",
+        )
+        .in("group_id", groupIds)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("activity_logs")
+        .select("id, group_id, actor_member_id, type, payload, created_at")
+        .in("group_id", groupIds)
+        .order("created_at", { ascending: false })
+        .limit(500),
+      supabase
+        .from("group_fx_rates")
+        .select("group_id, currency, rate")
+        .in("group_id", groupIds),
+    ]);
+  for (const res of [groupsRes, membersRes, expensesRes, settlementsRes, activityRes, fxRes]) {
+    fail(res.error);
+  }
+
+  const groupRows = (groupsRes.data ?? []) as GroupRow[];
+  const memberRows = (membersRes.data ?? []) as MemberRow[];
+  const expenseRows = (expensesRes.data ?? []) as ExpenseRow[];
+  const settlementRows = (settlementsRes.data ?? []) as SettlementRow[];
+  const activityRows = (activityRes.data ?? []) as ActivityRow[];
+  const fxRows = (fxRes.data ?? []) as GroupFxRow[];
+
+  // Splits and groupmate profiles (UPI IDs are visible to groupmates by RLS).
+  const expenseIds = expenseRows.map((e) => e.id);
+  const memberUserIds = [
+    ...new Set(
+      memberRows.map((m) => m.user_id).filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const [splitsRes, profilesRes] = await Promise.all([
+    expenseIds.length
+      ? supabase
+          .from("expense_splits")
+          .select("expense_id, member_id, share_minor, weight")
+          .in("expense_id", expenseIds)
+      : Promise.resolve({ data: [], error: null }),
+    memberUserIds.length
+      ? supabase
+          .from("profiles")
+          .select("id, display_name, upi_id, default_currency, flags")
+          .in("id", memberUserIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  fail(splitsRes.error);
+  fail(profilesRes.error);
+
+  const splitsByExpense = new Map<string, SplitRow[]>();
+  for (const split of (splitsRes.data ?? []) as SplitRow[]) {
+    const list = splitsByExpense.get(split.expense_id) ?? [];
+    list.push(split);
+    splitsByExpense.set(split.expense_id, list);
+  }
+  const profileById = new Map(
+    ((profilesRes.data ?? []) as ProfileRow[]).map((p) => [p.id, p]),
+  );
+
+  const membersByGroup = new Map<string, Member[]>();
+  const memberById = new Map<string, MemberRow>();
+  for (const row of memberRows) {
+    memberById.set(row.id, row);
+    const memberProfile = row.user_id ? profileById.get(row.user_id) : undefined;
+    const member: Member = {
+      id: row.id,
+      name:
+        memberProfile && memberProfile.display_name.trim()
+          ? memberProfile.display_name
+          : row.display_name,
+      isYou: row.user_id === user.id,
+      placeholder: row.user_id === null && row.status === "active",
+      upiId: memberProfile?.upi_id ?? undefined,
+      joinedAt: row.joined_at,
+    };
+    const list = membersByGroup.get(row.group_id) ?? [];
+    list.push(member);
+    membersByGroup.set(row.group_id, list);
+  }
+
+  const lockedByGroup = new Map<string, Record<string, string>>();
+  for (const row of fxRows) {
+    const rates = lockedByGroup.get(row.group_id) ?? {};
+    rates[row.currency] = String(row.rate);
+    lockedByGroup.set(row.group_id, rates);
+  }
+
+  const expenses: Expense[] = expenseRows.map((row) => ({
+    id: row.id,
+    groupId: row.group_id,
+    description: row.description,
+    category: row.category_id
+      ? (categoryNameById.get(row.category_id) ?? "Other")
+      : "Other",
+    amountMinor: Number(row.amount_minor),
+    originalAmountMinor: Number(row.original_amount_minor),
+    originalCurrency: row.original_currency,
+    fxRate: String(row.fx_rate),
+    fxRateSource: row.fx_rate_source,
+    paidByMemberId: row.paid_by_member_id,
+    splits: (splitsByExpense.get(row.id) ?? []).map((s) => ({
+      memberId: s.member_id,
+      shareMinor: Number(s.share_minor),
+      weight: s.weight === null ? null : Number(s.weight),
+    })),
+    splitMethod: row.split_method,
+    date: row.expense_date,
+    note: row.note ?? undefined,
+    createdByMemberId: row.created_by_member_id,
+    deletedAt: row.deleted_at,
+    createdAt: row.created_at,
+    version: row.version,
+  }));
+
+  const lastCurrencyByGroup = new Map<string, string>();
+  for (const expense of expenses) {
+    if (!lastCurrencyByGroup.has(expense.groupId)) {
+      lastCurrencyByGroup.set(expense.groupId, expense.originalCurrency);
+    }
+  }
+
+  const groups: Group[] = groupRows
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      emoji: row.emoji,
+      color: hexFromColorKey(row.color),
+      type: row.type,
+      currency: row.currency,
+      members: membersByGroup.get(row.id) ?? [],
+      archivedAt: row.archived_at,
+      createdAt: row.created_at,
+      lastCurrencyUsed: lastCurrencyByGroup.get(row.id),
+      lockedRates: lockedByGroup.get(row.id),
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const settlements: Settlement[] = settlementRows.map((row) => ({
+    id: row.id,
+    groupId: row.group_id,
+    fromMemberId: row.from_member_id,
+    toMemberId: row.to_member_id,
+    amountMinor: Number(row.amount_minor),
+    originalAmountMinor: Number(row.original_amount_minor),
+    originalCurrency: row.original_currency,
+    fxRate: String(row.fx_rate),
+    method: row.method,
+    note: row.note ?? undefined,
+    date: row.settled_on,
+    voidedAt: row.status === "voided" ? row.created_at : null,
+    voidReason: row.void_reason ?? undefined,
+    recordedByMemberId: row.recorded_by_member_id,
+    createdAt: row.created_at,
+  }));
+
+  const activity: ActivityItem[] = activityRows.map((row) => {
+    const actor = row.actor_member_id
+      ? memberById.get(row.actor_member_id)
+      : undefined;
+    const actorProfile = actor?.user_id
+      ? profileById.get(actor.user_id)
+      : undefined;
+    const actorName =
+      actorProfile && actorProfile.display_name.trim()
+        ? actorProfile.display_name
+        : (actor?.display_name ?? "Someone");
+    const { text, detail } = activityText(
+      row,
+      actorName,
+      actor?.user_id === user.id,
+    );
+    return {
+      id: row.id,
+      groupId: row.group_id,
+      text,
+      detail,
+      createdAt: row.created_at,
+      kind: ACTIVITY_KIND[row.type] ?? "group",
+    };
+  });
+
+  return {
+    profile: baseProfile,
+    groups,
+    expenses,
+    settlements,
+    activity,
+    lastGroupId: null,
+  };
+}
+
+// --- RPC writes ------------------------------------------------------------
+
+async function rpc<T>(
+  supabase: SupabaseClient,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  const { data, error } = await supabase.rpc(name, args);
+  fail(error);
+  return data as T;
+}
+
+export async function cloudCreateGroup(
+  supabase: SupabaseClient,
+  input: {
+    name: string;
+    emoji: string;
+    color: string;
+    type: Group["type"];
+    currency: string;
+    placeholderNames: string[];
+  },
+): Promise<string> {
+  const groupId = await rpc<string>(supabase, "create_group", {
+    p_name: input.name,
+    p_emoji: input.emoji,
+    p_color: colorKeyFromHex(input.color),
+    p_type: input.type,
+    p_currency: input.currency,
+    p_client_request_id: crypto.randomUUID(),
+  });
+  for (const name of input.placeholderNames) {
+    await rpc<string>(supabase, "add_placeholder_member", {
+      p_group_id: groupId,
+      p_display_name: name,
+    });
+  }
+  return groupId;
+}
+
+async function categoryIdByName(
+  supabase: SupabaseClient,
+  name: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("categories")
+    .select("id")
+    .eq("name", name)
+    .maybeSingle();
+  fail(error);
+  return (data as { id: string } | null)?.id ?? null;
+}
+
+function splitsJson(expense: Pick<Expense, "splits">) {
+  return expense.splits.map((s) => ({
+    member_id: s.memberId,
+    share_minor: s.shareMinor,
+    weight: s.weight ?? null,
+  }));
+}
+
+export async function cloudCreateExpense(
+  supabase: SupabaseClient,
+  expense: Omit<Expense, "id" | "createdAt">,
+): Promise<string> {
+  return rpc<string>(supabase, "create_expense", {
+    p_group_id: expense.groupId,
+    p_paid_by_member_id: expense.paidByMemberId,
+    p_amount_minor: expense.amountMinor,
+    p_original_amount_minor: expense.originalAmountMinor,
+    p_original_currency: expense.originalCurrency,
+    p_fx_rate: expense.fxRate,
+    p_fx_rate_source: expense.fxRateSource,
+    p_fx_rate_date: null,
+    p_description: expense.description,
+    p_category_id: await categoryIdByName(supabase, expense.category),
+    p_expense_date: expense.date,
+    p_note: expense.note ?? null,
+    p_split_method: expense.splitMethod,
+    p_splits: splitsJson(expense),
+    p_client_request_id: crypto.randomUUID(),
+  });
+}
+
+export async function cloudUpdateExpense(
+  supabase: SupabaseClient,
+  expense: Expense,
+): Promise<void> {
+  await rpc<number>(supabase, "update_expense", {
+    p_expense_id: expense.id,
+    p_expected_version: expense.version ?? 1,
+    p_paid_by_member_id: expense.paidByMemberId,
+    p_amount_minor: expense.amountMinor,
+    p_original_amount_minor: expense.originalAmountMinor,
+    p_original_currency: expense.originalCurrency,
+    p_fx_rate: expense.fxRate,
+    p_fx_rate_source: expense.fxRateSource,
+    p_fx_rate_date: null,
+    p_description: expense.description,
+    p_category_id: await categoryIdByName(supabase, expense.category),
+    p_expense_date: expense.date,
+    p_note: expense.note ?? null,
+    p_split_method: expense.splitMethod,
+    p_splits: splitsJson(expense),
+  });
+}
+
+export async function cloudRecordSettlement(
+  supabase: SupabaseClient,
+  settlement: Omit<Settlement, "id" | "createdAt">,
+): Promise<string> {
+  return rpc<string>(supabase, "record_settlement", {
+    p_group_id: settlement.groupId,
+    p_from_member_id: settlement.fromMemberId,
+    p_to_member_id: settlement.toMemberId,
+    p_amount_minor: settlement.amountMinor,
+    p_original_amount_minor: settlement.originalAmountMinor,
+    p_original_currency: settlement.originalCurrency,
+    p_fx_rate: settlement.fxRate,
+    p_fx_rate_source: "auto",
+    p_fx_rate_date: null,
+    p_settled_on: settlement.date,
+    p_method: settlement.method,
+    p_note: settlement.note ?? null,
+    p_client_request_id: crypto.randomUUID(),
+  });
+}
+
+export const cloudDeleteExpense = (s: SupabaseClient, id: string) =>
+  rpc<void>(s, "delete_expense", { p_expense_id: id });
+export const cloudRestoreExpense = (s: SupabaseClient, id: string) =>
+  rpc<void>(s, "restore_expense", { p_expense_id: id });
+export const cloudVoidSettlement = (
+  s: SupabaseClient,
+  id: string,
+  reason?: string,
+) => rpc<void>(s, "void_settlement", { p_settlement_id: id, p_reason: reason ?? null });
+export const cloudAddPlaceholder = (s: SupabaseClient, groupId: string, name: string) =>
+  rpc<string>(s, "add_placeholder_member", { p_group_id: groupId, p_display_name: name });
+export const cloudArchiveGroup = (s: SupabaseClient, groupId: string) =>
+  rpc<void>(s, "archive_group", { p_group_id: groupId, p_archive: true });
+export const cloudCreateInvitation = (s: SupabaseClient, groupId: string) =>
+  rpc<string>(s, "create_invitation", { p_group_id: groupId });
+
+export async function cloudUpdateGroup(
+  supabase: SupabaseClient,
+  groupId: string,
+  patch: Partial<Group>,
+): Promise<void> {
+  await rpc<void>(supabase, "update_group", {
+    p_group_id: groupId,
+    p_name: patch.name ?? null,
+    p_emoji: patch.emoji ?? null,
+    p_color: patch.color ? colorKeyFromHex(patch.color) : null,
+    p_currency: patch.currency ?? null,
+  });
+}
+
+export async function cloudUpdateProfile(
+  supabase: SupabaseClient,
+  patch: Partial<TabsyState["profile"]>,
+): Promise<void> {
+  await rpc<void>(supabase, "update_profile", {
+    p_display_name: patch.name ?? null,
+    p_upi_id: patch.upiId ?? null,
+    p_default_currency: patch.defaultCurrency ?? null,
+    // flags merge server-side (p.flags || p_flags), so theme rides along.
+    p_flags: patch.theme ? { theme: patch.theme } : null,
+  });
+}

@@ -38,6 +38,8 @@ export interface Expense {
   createdByMemberId: string;
   deletedAt?: string | null;
   createdAt: string;
+  /** optimistic-concurrency version from the cloud row; absent in demo mode */
+  version?: number;
 }
 
 export interface Settlement {

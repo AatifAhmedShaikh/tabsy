@@ -15,6 +15,8 @@ import {
   MonitorSmartphone,
   Trash2,
   RotateCcw,
+  LogOut,
+  CloudUpload,
 } from "lucide-react";
 import {
   Logo,
@@ -31,6 +33,7 @@ import type { Group } from "@/lib/types";
 import { formatMoney } from "@/lib/money/format";
 import { validateVpa } from "@/lib/upi";
 import { GroupView } from "./group-view";
+import { AuthSheet } from "./auth-sheet";
 import { CreateGroupSheet, InviteSheet } from "./create-group";
 import { AddExpenseSheet } from "./add-expense";
 
@@ -52,6 +55,7 @@ function Shell() {
   const [inviteGroup, setInviteGroup] = useState<Group | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(() => params.get("add") === "1");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(() => params.get("auth") === "failed");
   const [mountedAt] = useState(() => Date.now());
 
   const { state } = store;
@@ -160,6 +164,22 @@ function Shell() {
         {state.profile.name ? `Hey ${state.profile.name.split(" ")[0]}` : "Your groups"}
       </h1>
 
+      {store.mode === "demo" && store.cloudConfigured && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-3.5">
+          <CloudUpload size={20} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
+            <span className="font-semibold">Demo data — sign in to sync.</span>{" "}
+            <span className="text-muted">These groups live on this device. Sign in for your real groups, on every phone.</span>
+          </p>
+          <button
+            onClick={() => setAuthOpen(true)}
+            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
+          >
+            Sign in
+          </button>
+        </div>
+      )}
+
       <div className="mt-5 space-y-4">
         {totalsByCurrency.map(([currency, totals]) => (
           <div key={currency} className="grid grid-cols-2 gap-6">
@@ -252,6 +272,9 @@ function Shell() {
     <div className="mx-auto w-full max-w-[760px] px-5 pb-28 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-7 lg:pt-10">
       <h1 className="font-display text-[28px] font-extrabold tracking-tight">Activity</h1>
       <p className="mt-1 text-muted">Everything across your groups, newest first.</p>
+      {store.activityFor().length === 0 && (
+        <EmptyState line="Nothing yet. Add an expense or settle up and it will show here." />
+      )}
       <ul className="mt-4 divide-y divide-line">
         {store.activityFor().map((item) => {
           const group = state.groups.find((g) => g.id === item.groupId);
@@ -354,6 +377,39 @@ function Shell() {
         </label>
       </div>
 
+      {store.mode === "cloud" ? (
+        <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+          <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
+            <span className="font-semibold">Signed in{store.userEmail ? ` as ${store.userEmail}` : ""}.</span>{" "}
+            <span className="text-muted">Your groups sync across devices.</span>
+          </p>
+          <button
+            onClick={async () => {
+              await store.signOut();
+              setSelectedGroupId(null);
+              setView("home");
+              toast.success("Signed out", { description: "Demo data on this device is showing again." });
+            }}
+            className="inline-flex h-11 items-center gap-2 rounded-full border-[1.5px] border-ink px-5 font-semibold"
+          >
+            <LogOut size={17} strokeWidth={1.75} /> Sign out
+          </button>
+        </div>
+      ) : store.cloudConfigured ? (
+        <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+          <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
+            <span className="font-semibold">Demo data — sign in to sync.</span>{" "}
+            <span className="text-muted">Sign in to use Tabsy with friends across phones.</span>
+          </p>
+          <button
+            onClick={() => setAuthOpen(true)}
+            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
+          >
+            Sign in
+          </button>
+        </div>
+      ) : null}
+
       <h2 className="mt-10 font-display text-xl font-bold">Export</h2>
       <ul className="mt-2 divide-y divide-line">
         {state.groups.map((group) => (
@@ -370,12 +426,13 @@ function Shell() {
         ))}
       </ul>
 
+      {store.mode === "demo" && (
       <div className="mt-10 rounded-[16px] bg-surface px-4 py-4">
         <p className="font-semibold">Demo data lives on this device</p>
         <p className="mt-1 text-sm leading-relaxed text-muted">
-          This build stores groups in your browser so you can try the whole
-          flow. Connect Supabase (see the setup guide in the repo) to sync
-          across phones and invite real accounts.
+          These groups are stored in your browser so you can try the whole
+          flow. Sign in to sync across phones and invite real accounts —
+          demo groups stay on this device and are not uploaded.
         </p>
         <button
           onClick={() => {
@@ -388,6 +445,7 @@ function Shell() {
           <RotateCcw size={17} strokeWidth={1.75} /> Reset demo data
         </button>
       </div>
+      )}
 
       <div className="mt-8 space-y-1">
         <Link href="/privacy" className="block rounded-[12px] px-3 py-3 font-medium hover:bg-surface">Privacy policy</Link>
@@ -540,6 +598,7 @@ function Shell() {
         </div>
       </nav>
 
+      <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} />
       <CreateGroupSheet
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -579,7 +638,18 @@ function Shell() {
             ) : null,
           )}
           <button
-            onClick={() => {
+            onClick={async () => {
+              if (store.mode === "cloud") {
+                // No self-serve deletion endpoint yet; never fake it.
+                await store.signOut();
+                setDeleteOpen(false);
+                setSelectedGroupId(null);
+                setView("home");
+                toast("Signed out", {
+                  description: "Account deletion is not self-serve yet — email support and we will delete it. Nothing was deleted just now.",
+                });
+                return;
+              }
               store.resetDemo();
               setDeleteOpen(false);
               setSelectedGroupId(null);

@@ -10,6 +10,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { toast } from "sonner";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type {
   ActivityItem,
   Expense,
@@ -21,8 +23,27 @@ import type {
 } from "./types";
 import { seedState } from "./seed";
 import { computeBalances } from "./money/balances";
+import { isSupabaseConfigured } from "./env";
+import { createClient } from "./supabase/client";
+import { validateVpa } from "./upi";
+import {
+  cloudAddPlaceholder,
+  cloudArchiveGroup,
+  cloudCreateExpense,
+  cloudCreateGroup,
+  cloudCreateInvitation,
+  cloudDeleteExpense,
+  cloudRecordSettlement,
+  cloudRestoreExpense,
+  cloudUpdateExpense,
+  cloudUpdateGroup,
+  cloudUpdateProfile,
+  cloudVoidSettlement,
+  fetchCloudState,
+} from "./cloud";
 
 const STORAGE_KEY = "tabsy-state-v1";
+const LAST_GROUP_KEY = "tabsy-last-group";
 
 export function newId(prefix: string): string {
   const rand =
@@ -38,9 +59,20 @@ export function todayISO(): string {
   return local.toISOString().slice(0, 10);
 }
 
+export type StoreMode = "demo" | "cloud";
+
 interface Store {
   state: TabsyState;
   ready: boolean;
+  /** demo = local seed/localStorage; cloud = signed in, Supabase-backed */
+  mode: StoreMode;
+  /** true when a Supabase project is configured (sign-in is possible) */
+  cloudConfigured: boolean;
+  userEmail: string | null;
+  signOut: () => Promise<void>;
+  refresh: () => Promise<TabsyState | null>;
+  /** Real invite link in cloud mode; null in demo mode (caller builds demo link). */
+  createInviteLink: (groupId: string) => Promise<string | null>;
   balancesFor: (group: Group) => Map<string, number>;
   expensesFor: (groupId: string) => Expense[];
   settlementsFor: (groupId: string) => Settlement[];
@@ -52,14 +84,14 @@ interface Store {
     type: Group["type"];
     currency: string;
     placeholderNames: string[];
-  }) => Group;
+  }) => Promise<Group>;
   addExpense: (expense: Omit<Expense, "id" | "createdAt">) => Expense;
   updateExpense: (expense: Expense) => void;
   deleteExpense: (expenseId: string) => void;
   restoreExpense: (expenseId: string) => void;
   recordSettlement: (settlement: Omit<Settlement, "id" | "createdAt">) => Settlement;
   voidSettlement: (settlementId: string, reason?: string) => void;
-  addPlaceholder: (groupId: string, name: string) => Member;
+  addPlaceholder: (groupId: string, name: string) => Promise<Member>;
   archiveGroup: (groupId: string) => void;
   updateGroup: (groupId: string, patch: Partial<Group>) => void;
   updateProfile: (patch: Partial<Profile>) => void;
@@ -69,14 +101,61 @@ interface Store {
 
 const Ctx = createContext<Store | null>(null);
 
+function emptyCloudState(): TabsyState {
+  return {
+    profile: { name: "", upiId: "", defaultCurrency: "INR", theme: "system" },
+    groups: [],
+    expenses: [],
+    settlements: [],
+    activity: [],
+    lastGroupId: null,
+  };
+}
+
 export function TabsyProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<TabsyState>(() => seedState());
   const [ready, setReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
   const hydrated = useRef(false);
-
+  const supabaseRef = useRef<SupabaseClient | null>(null);
+  const stateRef = useRef(state);
   useEffect(() => {
-    // Hydrate from localStorage after mount so server and first client
-    // render agree on the seed data.
+    stateRef.current = state;
+  }, [state]);
+  const userIdRef = useRef<string | null>(null);
+  const profileTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingProfile = useRef<Partial<Profile>>({});
+
+  const mode: StoreMode = user ? "cloud" : "demo";
+  const modeRef = useRef(mode);
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  const getSupabase = useCallback((): SupabaseClient => {
+    if (!supabaseRef.current) supabaseRef.current = createClient();
+    return supabaseRef.current;
+  }, []);
+
+  const refresh = useCallback(async (): Promise<TabsyState | null> => {
+    if (!user) return null;
+    const fresh = await fetchCloudState(getSupabase(), user);
+    let lastGroupId: string | null = null;
+    try {
+      lastGroupId = localStorage.getItem(LAST_GROUP_KEY);
+    } catch {
+      // storage unavailable; fall through
+    }
+    if (!fresh.groups.some((g) => g.id === lastGroupId)) {
+      lastGroupId = fresh.groups[0]?.id ?? null;
+    }
+    const next = { ...fresh, lastGroupId };
+    setState(next);
+    return next;
+  }, [user, getSupabase]);
+
+  // Demo hydration + auth session tracking.
+  useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -89,10 +168,55 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     }
     hydrated.current = true;
     setReady(true);
-  }, []);
+
+    if (!isSupabaseConfigured) return;
+    const supabase = getSupabase();
+    let cancelled = false;
+    const handleSession = (nextUser: User | null) => {
+      if (cancelled) return;
+      const previousId = userIdRef.current;
+      userIdRef.current = nextUser?.id ?? null;
+      setUser(nextUser);
+      if (nextUser && nextUser.id !== previousId) {
+        // Entering cloud mode: never mix demo groups into the account.
+        modeRef.current = "cloud";
+        setState(emptyCloudState());
+      } else if (!nextUser && previousId) {
+        modeRef.current = "demo";
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const parsed = raw ? (JSON.parse(raw) as TabsyState) : null;
+          setState(parsed && Array.isArray(parsed.groups) ? parsed : seedState());
+        } catch {
+          setState(seedState());
+        }
+      }
+    };
+    supabase.auth.getSession().then(({ data }) => {
+      handleSession(data.session?.user ?? null);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      handleSession(session?.user ?? null);
+    });
+    return () => {
+      cancelled = true;
+      listener.subscription.unsubscribe();
+    };
+  }, [getSupabase]);
+
+  // Load the account's real data once signed in.
+  useEffect(() => {
+    if (!user) return;
+    refresh().catch((error: unknown) => {
+      toast.error("Could not load your groups", {
+        description: error instanceof Error ? error.message : "Check your connection and reopen Tabsy.",
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   useEffect(() => {
-    if (!hydrated.current) return;
+    if (!hydrated.current || modeRef.current !== "demo") return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -113,6 +237,29 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
       ...prev.activity,
     ],
     [],
+  );
+
+  /**
+   * Cloud write pattern: the optimistic local change is already applied;
+   * run the RPC, then refetch so ids/versions/activity are server truth.
+   * On failure roll back to the pre-write snapshot and say so — a write
+   * is never silently lost.
+   */
+  const cloudWrite = useCallback(
+    (snapshot: TabsyState, write: (supabase: SupabaseClient) => Promise<unknown>, failureTitle: string) => {
+      void (async () => {
+        try {
+          await write(getSupabase());
+          await refresh();
+        } catch (error) {
+          setState(snapshot);
+          toast.error(failureTitle, {
+            description: error instanceof Error ? error.message : "It was not saved. Check your connection and try again.",
+          });
+        }
+      })();
+    },
+    [getSupabase, refresh],
   );
 
   const balancesFor = useCallback(
@@ -142,6 +289,18 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       ready,
+      mode,
+      cloudConfigured: isSupabaseConfigured,
+      userEmail: user?.email ?? null,
+      signOut: async () => {
+        if (isSupabaseConfigured) await getSupabase().auth.signOut();
+      },
+      refresh,
+      createInviteLink: async (groupId) => {
+        if (modeRef.current !== "cloud") return null;
+        const token = await cloudCreateInvitation(getSupabase(), groupId);
+        return `${window.location.origin}/join/${token}`;
+      },
       balancesFor,
       expensesFor: (groupId) =>
         state.expenses
@@ -156,7 +315,16 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           .filter((a) => !groupId || a.groupId === groupId)
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
 
-      createGroup: (input) => {
+      createGroup: async (input) => {
+        if (modeRef.current === "cloud") {
+          // No optimistic temp id here: the caller opens the group and the
+          // invite sheet immediately, so wait for the real row.
+          const groupId = await cloudCreateGroup(getSupabase(), input);
+          const fresh = await refresh();
+          const group = fresh?.groups.find((g) => g.id === groupId);
+          if (!group) throw new Error("Group was created but could not be loaded. Reopen Tabsy.");
+          return group;
+        }
         const group: Group = {
           id: newId("grp"),
           name: input.name,
@@ -200,6 +368,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           id: newId("exp"),
           createdAt: new Date().toISOString(),
         };
+        const snapshot = stateRef.current;
         setState((prev) => {
           const group = prev.groups.find((g) => g.id === expense.groupId);
           const payer = group?.members.find((m) => m.id === expense.paidByMemberId);
@@ -219,10 +388,14 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
             }),
           };
         });
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudCreateExpense(s, input), "Expense not saved");
+        }
         return expense;
       },
 
-      updateExpense: (expense) =>
+      updateExpense: (expense) => {
+        const snapshot = stateRef.current;
         setState((prev) => ({
           ...prev,
           expenses: prev.expenses.map((e) => (e.id === expense.id ? expense : e)),
@@ -231,9 +404,14 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
             kind: "expense",
             text: `You edited ${expense.description}`,
           }),
-        })),
+        }));
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudUpdateExpense(s, expense), "Changes not saved");
+        }
+      },
 
-      deleteExpense: (expenseId) =>
+      deleteExpense: (expenseId) => {
+        const snapshot = stateRef.current;
         setState((prev) => {
           const expense = prev.expenses.find((e) => e.id === expenseId);
           if (!expense) return prev;
@@ -248,15 +426,24 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
               text: `You deleted ${expense.description}`,
             }),
           };
-        }),
+        });
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudDeleteExpense(s, expenseId), "Delete did not go through");
+        }
+      },
 
-      restoreExpense: (expenseId) =>
+      restoreExpense: (expenseId) => {
+        const snapshot = stateRef.current;
         setState((prev) => ({
           ...prev,
           expenses: prev.expenses.map((e) =>
             e.id === expenseId ? { ...e, deletedAt: null } : e,
           ),
-        })),
+        }));
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudRestoreExpense(s, expenseId), "Undo did not go through");
+        }
+      },
 
       recordSettlement: (input) => {
         const settlement: Settlement = {
@@ -264,6 +451,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           id: newId("set"),
           createdAt: new Date().toISOString(),
         };
+        const snapshot = stateRef.current;
         setState((prev) => {
           const group = prev.groups.find((g) => g.id === settlement.groupId);
           const from = group?.members.find((m) => m.id === settlement.fromMemberId);
@@ -279,10 +467,14 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
             }),
           };
         });
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudRecordSettlement(s, input), "Settlement not saved");
+        }
         return settlement;
       },
 
-      voidSettlement: (settlementId, reason) =>
+      voidSettlement: (settlementId, reason) => {
+        const snapshot = stateRef.current;
         setState((prev) => {
           const settlement = prev.settlements.find((s) => s.id === settlementId);
           if (!settlement) return prev;
@@ -300,9 +492,28 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
               detail: reason,
             }),
           };
-        }),
+        });
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudVoidSettlement(s, settlementId, reason), "Void did not go through");
+        }
+      },
 
-      addPlaceholder: (groupId, name) => {
+      addPlaceholder: async (groupId, name) => {
+        if (modeRef.current === "cloud") {
+          const memberId = await cloudAddPlaceholder(getSupabase(), groupId, name);
+          const fresh = await refresh();
+          const member = fresh?.groups
+            .find((g) => g.id === groupId)
+            ?.members.find((m) => m.id === memberId);
+          return (
+            member ?? {
+              id: memberId,
+              name,
+              placeholder: true,
+              joinedAt: new Date().toISOString(),
+            }
+          );
+        }
         const member: Member = {
           id: newId("mem"),
           name,
@@ -324,29 +535,64 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         return member;
       },
 
-      archiveGroup: (groupId) =>
+      archiveGroup: (groupId) => {
+        const snapshot = stateRef.current;
         setState((prev) => ({
           ...prev,
           groups: prev.groups.map((g) =>
             g.id === groupId ? { ...g, archivedAt: new Date().toISOString() } : g,
           ),
-        })),
+        }));
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudArchiveGroup(s, groupId), "Archive did not go through");
+        }
+      },
 
-      updateGroup: (groupId, patch) =>
+      updateGroup: (groupId, patch) => {
+        const snapshot = stateRef.current;
         setState((prev) => ({
           ...prev,
           groups: prev.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)),
-        })),
+        }));
+        if (modeRef.current === "cloud") {
+          cloudWrite(snapshot, (s) => cloudUpdateGroup(s, groupId, patch), "Group changes not saved");
+        }
+      },
 
-      updateProfile: (patch) =>
-        setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } })),
+      updateProfile: (patch) => {
+        setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }));
+        if (modeRef.current !== "cloud") return;
+        // Profile fields edit per keystroke; coalesce into one RPC.
+        pendingProfile.current = { ...pendingProfile.current, ...patch };
+        if (profileTimer.current) clearTimeout(profileTimer.current);
+        profileTimer.current = setTimeout(() => {
+          const toSend = { ...pendingProfile.current };
+          pendingProfile.current = {};
+          // An in-progress UPI ID fails the server check constraint; only
+          // send it once it looks complete (or cleared).
+          if (toSend.upiId && !validateVpa(toSend.upiId)) delete toSend.upiId;
+          if (Object.keys(toSend).length === 0) return;
+          void cloudUpdateProfile(getSupabase(), toSend).catch((error: unknown) => {
+            toast.error("Profile not saved", {
+              description: error instanceof Error ? error.message : "Check your connection and try again.",
+            });
+          });
+        }, 800);
+      },
 
-      setLastGroup: (groupId) =>
+      setLastGroup: (groupId) => {
+        try {
+          localStorage.setItem(LAST_GROUP_KEY, groupId);
+        } catch {
+          // ignore
+        }
         setState((prev) =>
           prev.lastGroupId === groupId ? prev : { ...prev, lastGroupId: groupId },
-        ),
+        );
+      },
 
       resetDemo: () => {
+        if (modeRef.current === "cloud") return;
         try {
           localStorage.removeItem(STORAGE_KEY);
         } catch {
@@ -355,7 +601,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         setState(seedState());
       },
     }),
-    [state, ready, balancesFor, pushActivity],
+    [state, ready, mode, user, balancesFor, pushActivity, cloudWrite, getSupabase, refresh],
   );
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
