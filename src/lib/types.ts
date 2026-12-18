@@ -1,16 +1,41 @@
 export type GroupType = "trip" | "flat" | "dinner" | "other";
 export type SplitMethod = "equal" | "exact" | "percentage" | "shares";
-export type SettlementMethod = "upi" | "cash" | "bank" | "other";
+export type SettlementMethod = "upi" | "venmo" | "cashapp" | "cash" | "bank" | "other";
+
+/**
+ * pending = payer claimed they paid, receiver has not confirmed yet
+ * (excluded from balances). confirmed = counts. voided = undone or
+ * rejected, never counts. Absent = confirmed (demo/legacy data).
+ */
+export type SettlementStatus = "pending" | "confirmed" | "voided";
+
+/** Membership lifecycle from group_members.status. Absent = active (demo/device data). */
+export type MemberStatus = "active" | "left" | "removed";
 
 export interface Member {
   id: string;
   name: string;
+  /**
+   * Cloud membership status. Removed/left members stay in the group for
+   * balance and history purposes, but must never be offered as
+   * participants in new expenses or other member pickers.
+   */
+  status?: MemberStatus;
   /** true when this member is the signed-in user */
   isYou?: boolean;
   /** true when added by name, without an account yet */
   placeholder?: boolean;
   upiId?: string;
+  /** Venmo username without @ (US/USD settle links). */
+  venmoUsername?: string;
+  /** Cash App cashtag without $ (US/USD settle links). */
+  cashAppTag?: string;
   joinedAt: string;
+}
+
+/** Only active members can take part in anything new. */
+export function isActiveMember(member: Pick<Member, "status">): boolean {
+  return member.status === undefined || member.status === "active";
 }
 
 export interface ExpenseSplit {
@@ -54,6 +79,9 @@ export interface Settlement {
   method: SettlementMethod;
   note?: string;
   date: string;
+  status?: SettlementStatus;
+  /** "settle_link" when claimed via a no-account settle link. */
+  source?: "app" | "settle_link";
   voidedAt?: string | null;
   voidReason?: string;
   recordedByMemberId: string;
@@ -88,6 +116,10 @@ export interface Profile {
   /** Login handle (@username); null for pre-username accounts and demo. */
   username?: string | null;
   upiId: string;
+  /** Venmo username without @; "" when not set. */
+  venmoUsername: string;
+  /** Cash App cashtag without $; "" when not set. */
+  cashAppTag: string;
   defaultCurrency: string;
   theme: "system" | "light" | "dark";
 }
