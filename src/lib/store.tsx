@@ -22,10 +22,20 @@ import type {
   TabsyState,
 } from "./types";
 import { seedState } from "./seed";
+import { parseStoredState, serializeState } from "./state-schema";
 import { computeBalances } from "./money/balances";
 import { isSupabaseConfigured } from "./env";
 import { createClient } from "./supabase/client";
 import { validateVpa } from "./upi";
+import {
+  clearDeviceMode,
+  enterDeviceMode,
+  hasDeviceChoice,
+  markDeviceGroupsImported,
+  pendingDeviceGroups,
+  readDeviceState,
+  writeDeviceState,
+} from "./device";
 import {
   cloudAddPlaceholder,
   cloudArchiveGroup,
@@ -40,6 +50,7 @@ import {
   cloudUpdateProfile,
   cloudVoidSettlement,
   fetchCloudState,
+  importDeviceGroups,
 } from "./cloud";
 
 const STORAGE_KEY = "tabsy-state-v1";
@@ -59,15 +70,27 @@ export function todayISO(): string {
   return local.toISOString().slice(0, 10);
 }
 
-export type StoreMode = "demo" | "cloud";
+export type StoreMode = "demo" | "device" | "cloud";
 
 interface Store {
   state: TabsyState;
   ready: boolean;
   /** true once the initial session check finished (always true unconfigured) */
   authChecked: boolean;
-  /** demo = local seed/localStorage; cloud = signed in, Supabase-backed */
+  /**
+   * cloud = signed in, Supabase-backed. device = the user's own groups
+   * in this browser only (explicit choice, never uploaded). demo = seed
+   * data, landing page and unconfigured dev builds only.
+   */
   mode: StoreMode;
+  /** Enter device-only mode (own empty start, this browser only). */
+  enterDevice: () => void;
+  /** Device groups not yet imported into the signed-in account. */
+  pendingDeviceGroupCount: number;
+  /** Copy pending device groups into the account. Cloud mode only. */
+  importDevice: () => Promise<{ groups: number; failures: string[] }>;
+  /** Erase device-mode data and the choice flag from this browser. */
+  deleteDeviceData: () => void;
   /** true when a Supabase project is configured (sign-in is possible) */
   cloudConfigured: boolean;
   userEmail: string | null;
@@ -87,16 +110,19 @@ interface Store {
     currency: string;
     placeholderNames: string[];
   }) => Promise<Group>;
-  addExpense: (expense: Omit<Expense, "id" | "createdAt">) => Expense;
-  updateExpense: (expense: Expense) => void;
-  deleteExpense: (expenseId: string) => void;
-  restoreExpense: (expenseId: string) => void;
-  recordSettlement: (settlement: Omit<Settlement, "id" | "createdAt">) => Settlement;
-  voidSettlement: (settlementId: string, reason?: string) => void;
+  /** Resolves true once saved (cloud RPC done, or applied in demo). */
+  addExpense: (expense: Omit<Expense, "id" | "createdAt">) => Promise<boolean>;
+  updateExpense: (expense: Expense) => Promise<boolean>;
+  deleteExpense: (expenseId: string) => Promise<boolean>;
+  restoreExpense: (expenseId: string) => Promise<boolean>;
+  recordSettlement: (settlement: Omit<Settlement, "id" | "createdAt">) => Promise<boolean>;
+  voidSettlement: (settlementId: string, reason?: string) => Promise<boolean>;
   addPlaceholder: (groupId: string, name: string) => Promise<Member>;
-  archiveGroup: (groupId: string) => void;
-  updateGroup: (groupId: string, patch: Partial<Group>) => void;
+  archiveGroup: (groupId: string) => Promise<boolean>;
+  updateGroup: (groupId: string, patch: Partial<Group>) => Promise<boolean>;
   updateProfile: (patch: Partial<Profile>) => void;
+  /** Save a member's UPI ID locally (device/demo only; cloud profiles own theirs). */
+  updateMemberUpi: (groupId: string, memberId: string, upiId: string) => void;
   setLastGroup: (groupId: string) => void;
   resetDemo: () => void;
 }
@@ -124,7 +150,11 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
   const [user, setUser] = useState<User | null>(null);
-  const hydrated = useRef(false);
+  const [deviceChoice, setDeviceChoice] = useState(false);
+  const [pendingDeviceGroupCount, setPendingDeviceGroupCount] = useState(0);
+  const deviceChoiceRef = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
+  const writeQueue = useRef<Promise<unknown>>(Promise.resolve());
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const stateRef = useRef(state);
   useEffect(() => {
@@ -134,7 +164,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   const profileTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingProfile = useRef<Partial<Profile>>({});
 
-  const mode: StoreMode = user ? "cloud" : "demo";
+  const mode: StoreMode = user ? "cloud" : deviceChoice ? "device" : "demo";
   const modeRef = useRef(mode);
   useEffect(() => {
     modeRef.current = mode;
@@ -147,7 +177,11 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async (): Promise<TabsyState | null> => {
     if (!user) return null;
+    const requestedFor = user.id;
     const fresh = await fetchCloudState(getSupabase(), user);
+    // Signed out or switched accounts while fetching: never install (or
+    // persist) another account's data.
+    if (userIdRef.current !== requestedFor) return null;
     let lastGroupId: string | null = null;
     try {
       lastGroupId = localStorage.getItem(LAST_GROUP_KEY);
@@ -162,21 +196,28 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     return next;
   }, [user, getSupabase]);
 
-  // Dev-demo hydration (unconfigured only) + auth session tracking.
+  // Device/demo hydration + auth session tracking.
   useEffect(() => {
-    if (!isSupabaseConfigured) {
+    if (hasDeviceChoice()) {
+      deviceChoiceRef.current = true;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDeviceChoice(true);
+      setState(readDeviceState());
+      setPendingDeviceGroupCount(pendingDeviceGroups().length);
+    } else if (!isSupabaseConfigured) {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
-          const parsed = JSON.parse(raw) as TabsyState;
-          // eslint-disable-next-line react-hooks/set-state-in-effect
-          if (parsed && Array.isArray(parsed.groups)) setState(parsed);
+          const parsed = parseStoredState(raw);
+          // Corrupt or incompatible storage falls back to seed data and
+          // is overwritten by the persist effect once hydrated.
+          if (parsed) setState(parsed);
         }
       } catch {
-        // corrupted storage falls back to seed data
+        // storage unavailable; seed data stands
       }
     }
-    hydrated.current = true;
+    setHydrated(true);
     setReady(true);
 
     if (!isSupabaseConfigured) return;
@@ -185,17 +226,33 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     const handleSession = (nextUser: User | null) => {
       if (cancelled) return;
       const previousId = userIdRef.current;
+      if ((nextUser?.id ?? null) !== previousId) {
+        // Never let a debounced profile write land on another account.
+        if (profileTimer.current) clearTimeout(profileTimer.current);
+        profileTimer.current = null;
+        pendingProfile.current = {};
+      }
       userIdRef.current = nextUser?.id ?? null;
       setUser(nextUser);
       if (nextUser && nextUser.id !== previousId) {
-        // Entering cloud mode: never mix demo groups into the account.
+        // Entering cloud mode: device groups stay on the device, intact
+        // and unmixed, until the user explicitly imports them.
         modeRef.current = "cloud";
         setState(emptyCloudState());
+        setPendingDeviceGroupCount(pendingDeviceGroups().length);
       } else if (!nextUser && previousId) {
-        // Signed out of a configured build: clear to empty. The app
-        // surface redirects to /login; demo data never reappears here.
-        modeRef.current = "demo";
-        setState(emptyCloudState());
+        // Signed out: account data is cleared immediately and never
+        // written to device storage. A prior device-mode choice brings
+        // back the user's own on-device groups; otherwise the app
+        // surface redirects to /login.
+        if (deviceChoiceRef.current) {
+          modeRef.current = "device";
+          setState(readDeviceState());
+        } else {
+          modeRef.current = "demo";
+          setState(emptyCloudState());
+        }
+        setPendingDeviceGroupCount(pendingDeviceGroups().length);
       }
     };
     supabase.auth.getSession().then(({ data }) => {
@@ -223,13 +280,22 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!hydrated.current || modeRef.current !== "demo") return;
+    // Persistence is strictly per-mode and never account-shaped: device
+    // mode writes only the device key, dev demo only the demo key, cloud
+    // writes nothing. State must never overwrite stored data before
+    // hydration has read it.
+    if (!hydrated || user) return;
+    if (deviceChoice) {
+      writeDeviceState(state);
+      return;
+    }
+    if (isSupabaseConfigured) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(STORAGE_KEY, serializeState(state));
     } catch {
       // storage full or unavailable; the app keeps working in memory
     }
-  }, [state]);
+  }, [state, hydrated, user, deviceChoice]);
 
   useEffect(() => {
     const theme = state.profile.theme;
@@ -253,18 +319,48 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
    * is never silently lost.
    */
   const cloudWrite = useCallback(
-    (snapshot: TabsyState, write: (supabase: SupabaseClient) => Promise<unknown>, failureTitle: string) => {
-      void (async () => {
+    (
+      snapshot: TabsyState,
+      write: (supabase: SupabaseClient) => Promise<unknown>,
+      failureTitle: string,
+    ): Promise<boolean> => {
+      const ownerId = userIdRef.current;
+      const run = async (): Promise<boolean> => {
+        if (userIdRef.current !== ownerId) return false;
         try {
           await write(getSupabase());
-          await refresh();
         } catch (error) {
-          setState(snapshot);
+          if (userIdRef.current !== ownerId) return false;
+          // RPC failed: resync from the server rather than restoring a
+          // snapshot that could clobber a later optimistic write.
+          const resynced = await refresh().catch(() => null);
+          if (!resynced && userIdRef.current === ownerId) setState(snapshot);
           toast.error(failureTitle, {
-            description: error instanceof Error ? error.message : "It was not saved. Check your connection and try again.",
+            description:
+              error instanceof Error
+                ? error.message
+                : "It was not saved. Check your connection and try again.",
           });
+          return false;
         }
-      })();
+        // The write landed. A refresh failure must not report "not
+        // saved" or roll back — that invites a duplicate retry.
+        try {
+          await refresh();
+        } catch {
+          if (userIdRef.current === ownerId) {
+            toast("Saved", {
+              description: "Could not refresh just now — reopen Tabsy to see the latest.",
+            });
+          }
+        }
+        return true;
+      };
+      // Serialise cloud writes so RPCs, refreshes and rollbacks from
+      // concurrent actions can never interleave.
+      const result = writeQueue.current.then(run, run);
+      writeQueue.current = result.catch(() => undefined);
+      return result;
     },
     [getSupabase, refresh],
   );
@@ -298,9 +394,47 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
       ready,
       authChecked,
       mode,
+      enterDevice: () => {
+        if (userIdRef.current) return;
+        const deviceState = enterDeviceMode();
+        deviceChoiceRef.current = true;
+        modeRef.current = "device";
+        setDeviceChoice(true);
+        setState(deviceState);
+        setPendingDeviceGroupCount(pendingDeviceGroups().length);
+      },
+      pendingDeviceGroupCount,
+      importDevice: async () => {
+        if (modeRef.current !== "cloud" || !user) return { groups: 0, failures: [] };
+        const pending = pendingDeviceGroups();
+        if (pending.length === 0) return { groups: 0, failures: [] };
+        const result = await importDeviceGroups(
+          getSupabase(),
+          user,
+          readDeviceState(),
+          pending.map((g) => g.id),
+        );
+        markDeviceGroupsImported(result.importedGroupIds);
+        setPendingDeviceGroupCount(pendingDeviceGroups().length);
+        await refresh().catch(() => null);
+        return { groups: result.importedGroupIds.length, failures: result.failures };
+      },
+      deleteDeviceData: () => {
+        clearDeviceMode();
+        deviceChoiceRef.current = false;
+        setDeviceChoice(false);
+        setPendingDeviceGroupCount(0);
+        if (modeRef.current === "device") {
+          modeRef.current = "demo";
+          setState(emptyCloudState());
+        }
+      },
       cloudConfigured: isSupabaseConfigured,
       userEmail: user?.email ?? null,
       signOut: async () => {
+        if (profileTimer.current) clearTimeout(profileTimer.current);
+        profileTimer.current = null;
+        pendingProfile.current = {};
         if (isSupabaseConfigured) await getSupabase().auth.signOut();
       },
       refresh,
@@ -328,9 +462,10 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           // No optimistic temp id here: the caller opens the group and the
           // invite sheet immediately, so wait for the real row.
           const groupId = await cloudCreateGroup(getSupabase(), input);
-          const fresh = await refresh();
+          const fresh = await refresh().catch(() => null);
           const group = fresh?.groups.find((g) => g.id === groupId);
-          if (!group) throw new Error("Group was created but could not be loaded. Reopen Tabsy.");
+          if (!group)
+            throw new Error("Group was created and saved, but could not be loaded just now. Reopen Tabsy — do not create it again.");
           return group;
         }
         const group: Group = {
@@ -397,9 +532,9 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           };
         });
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudCreateExpense(s, input), "Expense not saved");
+          return cloudWrite(snapshot, (s) => cloudCreateExpense(s, input), "Expense not saved");
         }
-        return expense;
+        return Promise.resolve(true);
       },
 
       updateExpense: (expense) => {
@@ -414,8 +549,9 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           }),
         }));
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudUpdateExpense(s, expense), "Changes not saved");
+          return cloudWrite(snapshot, (s) => cloudUpdateExpense(s, expense), "Changes not saved");
         }
+        return Promise.resolve(true);
       },
 
       deleteExpense: (expenseId) => {
@@ -436,8 +572,9 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           };
         });
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudDeleteExpense(s, expenseId), "Delete did not go through");
+          return cloudWrite(snapshot, (s) => cloudDeleteExpense(s, expenseId), "Delete did not go through");
         }
+        return Promise.resolve(true);
       },
 
       restoreExpense: (expenseId) => {
@@ -449,8 +586,9 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           ),
         }));
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudRestoreExpense(s, expenseId), "Undo did not go through");
+          return cloudWrite(snapshot, (s) => cloudRestoreExpense(s, expenseId), "Undo did not go through");
         }
+        return Promise.resolve(true);
       },
 
       recordSettlement: (input) => {
@@ -476,9 +614,9 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           };
         });
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudRecordSettlement(s, input), "Settlement not saved");
+          return cloudWrite(snapshot, (s) => cloudRecordSettlement(s, input), "Settlement not saved");
         }
-        return settlement;
+        return Promise.resolve(true);
       },
 
       voidSettlement: (settlementId, reason) => {
@@ -502,14 +640,15 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           };
         });
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudVoidSettlement(s, settlementId, reason), "Void did not go through");
+          return cloudWrite(snapshot, (s) => cloudVoidSettlement(s, settlementId, reason), "Void did not go through");
         }
+        return Promise.resolve(true);
       },
 
       addPlaceholder: async (groupId, name) => {
         if (modeRef.current === "cloud") {
           const memberId = await cloudAddPlaceholder(getSupabase(), groupId, name);
-          const fresh = await refresh();
+          const fresh = await refresh().catch(() => null);
           const member = fresh?.groups
             .find((g) => g.id === groupId)
             ?.members.find((m) => m.id === memberId);
@@ -552,8 +691,9 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           ),
         }));
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudArchiveGroup(s, groupId), "Archive did not go through");
+          return cloudWrite(snapshot, (s) => cloudArchiveGroup(s, groupId), "Archive did not go through");
         }
+        return Promise.resolve(true);
       },
 
       updateGroup: (groupId, patch) => {
@@ -563,8 +703,9 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           groups: prev.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)),
         }));
         if (modeRef.current === "cloud") {
-          cloudWrite(snapshot, (s) => cloudUpdateGroup(s, groupId, patch), "Group changes not saved");
+          return cloudWrite(snapshot, (s) => cloudUpdateGroup(s, groupId, patch), "Group changes not saved");
         }
+        return Promise.resolve(true);
       },
 
       updateProfile: (patch) => {
@@ -599,8 +740,25 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         );
       },
 
-      resetDemo: () => {
+      updateMemberUpi: (groupId, memberId, upiId) => {
         if (modeRef.current === "cloud") return;
+        setState((prev) => ({
+          ...prev,
+          groups: prev.groups.map((g) =>
+            g.id === groupId
+              ? {
+                  ...g,
+                  members: g.members.map((m) =>
+                    m.id === memberId ? { ...m, upiId: upiId || undefined } : m,
+                  ),
+                }
+              : g,
+          ),
+        }));
+      },
+
+      resetDemo: () => {
+        if (modeRef.current !== "demo") return;
         try {
           localStorage.removeItem(STORAGE_KEY);
         } catch {
@@ -609,7 +767,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         setState(seedState());
       },
     }),
-    [state, ready, authChecked, mode, user, balancesFor, pushActivity, cloudWrite, getSupabase, refresh],
+    [state, ready, authChecked, mode, user, pendingDeviceGroupCount, balancesFor, pushActivity, cloudWrite, getSupabase, refresh],
   );
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
