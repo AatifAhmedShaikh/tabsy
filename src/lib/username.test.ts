@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   isReservedUsername,
   isValidUsername,
+  normalizeEmail,
   normalizeUsername,
+  parseLoginIdentifier,
   usernameProblem,
 } from "./username";
 
@@ -38,6 +40,60 @@ describe("reserved usernames", () => {
     expect(isReservedUsername("@Tabsy")).toBe(true);
     expect(isReservedUsername("deleted_user")).toBe(true);
     expect(isReservedUsername("aatif")).toBe(false);
+  });
+});
+
+describe("normalizeEmail", () => {
+  it("trims, drops leading @ and lowercases", () => {
+    expect(normalizeEmail("  You@Example.COM ")).toBe("you@example.com");
+    expect(normalizeEmail("@you@example.com")).toBe("you@example.com");
+    expect(normalizeEmail("@@you@example.com")).toBe("you@example.com");
+  });
+
+  it("rejects non-emails", () => {
+    expect(normalizeEmail("aatif")).toBeNull();
+    expect(normalizeEmail("you@example")).toBeNull();
+    expect(normalizeEmail("@")).toBeNull();
+    expect(normalizeEmail("")).toBeNull();
+  });
+});
+
+describe("parseLoginIdentifier", () => {
+  it("treats @name as a username, not a malformed email", () => {
+    expect(parseLoginIdentifier("@aatif")).toEqual({
+      kind: "username",
+      username: "aatif",
+    });
+    expect(parseLoginIdentifier("  @@Aatif_99 ")).toEqual({
+      kind: "username",
+      username: "aatif_99",
+    });
+    expect(parseLoginIdentifier("aatif")).toEqual({
+      kind: "username",
+      username: "aatif",
+    });
+  });
+
+  it("treats addresses as email, with or without a leading @", () => {
+    expect(parseLoginIdentifier("You@Example.com")).toEqual({
+      kind: "email",
+      email: "you@example.com",
+    });
+    expect(parseLoginIdentifier("@you@example.com")).toEqual({
+      kind: "email",
+      email: "you@example.com",
+    });
+  });
+
+  it("rejects input that is neither", () => {
+    expect(parseLoginIdentifier("")).toBeNull();
+    expect(parseLoginIdentifier("@")).toBeNull();
+    expect(parseLoginIdentifier("@@")).toBeNull();
+    expect(parseLoginIdentifier("you@example")).toBeNull();
+    expect(parseLoginIdentifier("@you@example")).toBeNull();
+    expect(parseLoginIdentifier("has-dash")).toBeNull();
+    expect(parseLoginIdentifier("ab")).toBeNull();
+    expect(parseLoginIdentifier("has space")).toBeNull();
   });
 });
 
