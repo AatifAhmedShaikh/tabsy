@@ -2,25 +2,37 @@
 
 These are the steps code cannot do: creating accounts, clicking through
 dashboards, setting DNS records. Work top to bottom. Until step 1 is done
-and keys are in `.env.local`, the app runs in local-first demo mode (see
-DECISIONS.md, ADR-001) — everything builds and deploys, but auth and shared
-data need the real project.
+and keys are in `.env.local`, `/app` runs a clearly labelled dev demo on
+seed data (no account, nothing saved) — everything builds and deploys, but
+auth and shared data need the real project. There is no device-only mode
+and no Google sign-in; auth is username + email + password only.
 
 ## 1. Supabase project
 
 1. Create a Supabase project. Choose the **Mumbai region (`ap-south-1`)** if
    available — the audience is in India and the Vercel functions run in
    `bom1`.
-2. Apply the migration. Preferred, with the Supabase CLI:
-   `supabase link --project-ref <ref>` then `supabase db push`.
-   Fallback: paste `supabase/migrations/0001_initial_schema.sql` into the SQL
-   editor and run it once, whole.
-3. Generate DB types and commit them:
-   `supabase gen types typescript --linked > src/lib/database.types.ts`
-   (adjust the path to wherever the code expects it).
-4. Note the project URL, publishable key and secret key
-   (Project Settings → API). The secret key goes only into server env vars,
-   never into client code.
+2. Apply **all eight migrations, in order** (`0001` initial schema, `0002`
+   security hardening, `0003` group-balances fix, `0004` account deletion,
+   `0005` username sign-in, `0006` payment handles, `0007` audit fixes,
+   `0008` standout stack: settlement confirmation, settle links,
+   re-split). Apply `0008` before deploying its client — the client
+   selects `settlements.source` and treats pending settlements as
+   excluded from balances. Preferred, with the
+   Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`.
+   Fallback: paste each file in `supabase/migrations/` into the SQL editor
+   and run them one at a time, `0001` first — later files replace functions
+   from earlier ones, so order matters. Apply them before deploying the
+   client: sign-up calls `username_available` (0005) and fails closed
+   without it.
+3. Note the project URL and publishable key (Project Settings → API).
+   That is all the app needs. `SUPABASE_SECRET_KEY` is **not** read by the
+   app code and is not required in Vercel or `.env.local` — do not add it
+   just because older checklists listed it. (If a future server-only job
+   ever needs it, it goes in server env vars only, never client code, and
+   never with a `NEXT_PUBLIC_` prefix.)
+4. No generated DB types to commit: the client types its rows by hand in
+   `src/lib/cloud.ts`.
 
 ## 2. Supabase Auth
 
@@ -28,10 +40,9 @@ data need the real project.
    "Allow new users to sign up" **enabled**, "Confirm email" **disabled**
    (`mailer_autoconfirm = true` — signUp must return a session
    immediately, no confirmation email), minimum password length **8**
-   (`password_min_length = 8`). Apply migration
-   `supabase/migrations/0005_username.sql` before deploying the client:
-   the signup form calls `username_available` and fails closed without
-   it. Passwords are stored by Supabase Auth as salted bcrypt hashes;
+   (`password_min_length = 8`). No email codes, no magic links, no OTP
+   template to configure. Passwords are stored by Supabase Auth as salted
+   bcrypt hashes;
    the app never stores or hashes a password (no client-side SHA-256 —
    see DECISIONS.md #13).
 2. Authentication → URL Configuration:
@@ -47,12 +58,13 @@ data need the real project.
    `/login?setpassword=1`. Suggested subject: "Reset your Tabsy
    password". Keep the body short and put the link near the top.
 
-## 3. Custom SMTP — do not skip this
+## 3. Custom SMTP — before sharing widely
 
 Supabase's built-in email sender has a very low hourly limit (a handful of
-emails — about 2/hour). Sign-in no longer depends on email, but
-password resets do, and a locked-out user who cannot get a reset link
-is stuck. Custom SMTP is still required before sharing widely.
+emails — about 2/hour). Sign-in does not depend on email at all
+(username + password, no codes), so this no longer blocks launch — but
+password resets do depend on it, and a locked-out user who cannot get a
+reset link is stuck. Set up custom SMTP before sharing widely.
 
 1. Pick a sender (Resend is the planned Phase B provider and works here too;
    any SMTP provider is fine).
@@ -68,9 +80,10 @@ is stuck. Custom SMTP is still required before sharing widely.
 2. Add env vars (Production and Preview):
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-   - `NEXT_PUBLIC_SITE_URL` (the production URL)
-   - `SUPABASE_SECRET_KEY` (server-only; do not prefix with `NEXT_PUBLIC_`)
-   - Phase B only: `RESEND_API_KEY`, `CRON_SECRET`.
+   - `NEXT_PUBLIC_SITE_URL` (the production URL; used for the canonical
+     URL and OG tags)
+   - Nothing else. `SUPABASE_SECRET_KEY` is not read by the app (see
+     step 1.3); `RESEND_API_KEY` / `CRON_SECRET` are Phase B placeholders.
 3. Set the function region to **`bom1`** (Project Settings → Functions).
 4. Add the production domain. Then go back to Supabase (step 2.2) and add it
    to Site URL and redirect URLs, and update `NEXT_PUBLIC_SITE_URL`.
@@ -110,6 +123,9 @@ Run through this on a real phone, not only a desktop browser:
 - [ ] Create a group, share the invite to WhatsApp, check the preview card
       (group name, emoji, inviter) renders.
 - [ ] Join from a second account; claim a placeholder; history is intact.
+- [ ] Reopen the invite sheet: the same link is shown again (not re-minted);
+      "Create a new link" warns before replacing it; owner revoke stops the
+      old link working.
 - [ ] Add an expense in INR and one in AED; the conversion line, split and
       balances look right.
 - [ ] Settle via UPI on Android and on iOS: the right app opens with the
@@ -120,3 +136,13 @@ Run through this on a real phone, not only a desktop browser:
 - [ ] Dark mode, 360px width, keyboard open over the add-expense sheet:
       nothing is hidden or overlapping.
 - [ ] Confirm auth config still matches step 2.1 (signups on, confirm-email off, min password 8).
+
+
+### Password reset email template (cross-device)
+
+Set the Reset Password template link to
+`{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery`
+so reset works when the email is opened on a different device/browser
+than the one that requested it. The default `{{ .ConfirmationURL }}`
+(PKCE) link only works on the requesting device. Apply migration
+`0007_audit_fixes.sql` after `0006`, then `0008_standout_stack.sql`.

@@ -48,6 +48,11 @@ const nextConfig: NextConfig = {
         source: "/join/:path*",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
+      {
+        // Settle tokens sit in the URL path too; same rule.
+        source: "/settle/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };
