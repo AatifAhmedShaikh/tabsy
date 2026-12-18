@@ -758,3 +758,12 @@ export async function importDeviceGroups(
   }
   return result;
 }
+
+/**
+ * Delete the signed-in account (migration 0004). The RPC anonymises
+ * memberships to "Deleted user", deletes the profile and the auth user;
+ * group ledgers stay intact for everyone else. Irreversible.
+ */
+export async function cloudDeleteAccount(supabase: SupabaseClient): Promise<void> {
+  await rpc<void>(supabase, "delete_my_account", {});
+}

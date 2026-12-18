@@ -66,6 +66,9 @@ function Shell() {
   const [inviteGroup, setInviteGroup] = useState<Group | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(() => params.get("add") === "1");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const [mountedAt] = useState(() => Date.now());
 
   const { state } = store;
@@ -75,8 +78,9 @@ function Shell() {
     if (!mustSignIn) return;
     const query = params.toString();
     const next = query ? `/app?${query}` : "/app";
-    router.replace(`/login?next=${encodeURIComponent(next)}`);
-  }, [mustSignIn, params, router]);
+    const expired = store.sessionExpired ? "&session=expired" : "";
+    router.replace(`/login?next=${encodeURIComponent(next)}${expired}`);
+  }, [mustSignIn, params, router, store.sessionExpired]);
   const selectedGroup = state.groups.find((g) => g.id === selectedGroupId) ?? null;
   const lastGroup =
     state.groups.find((g) => g.id === state.lastGroupId) ?? state.groups[0] ?? null;
@@ -494,17 +498,16 @@ function Shell() {
         <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
           <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
             <span className="font-semibold">Signed in{store.userEmail ? ` as ${store.userEmail}` : ""}.</span>{" "}
-            <span className="text-muted">Your groups sync across devices.</span>
+            <span className="text-muted">
+              Your groups sync across devices. You stay signed in on this
+              device until you log out.
+            </span>
           </p>
           <button
-            onClick={async () => {
-              await store.signOut();
-              toast.success("Signed out");
-              router.replace("/login");
-            }}
+            onClick={() => setLogoutOpen(true)}
             className="inline-flex h-11 items-center gap-2 rounded-full border-[1.5px] border-ink px-5 font-semibold"
           >
-            <LogOut size={17} strokeWidth={1.75} /> Sign out
+            <LogOut size={17} strokeWidth={1.75} /> Log out
           </button>
         </div>
       ) : !store.cloudConfigured ? (
@@ -742,9 +745,39 @@ function Shell() {
         />
       )}
 
+      <Sheet open={logoutOpen} onClose={() => setLogoutOpen(false)} title="Log out?">
+        <div className="space-y-4">
+          <p className="leading-relaxed text-muted">
+            You&rsquo;ll need your email to sign in again on this device.
+            Your groups stay safe in your account, and any groups stored
+            only on this device are untouched.
+          </p>
+          <button
+            onClick={async () => {
+              await store.signOut();
+              setLogoutOpen(false);
+              toast.success("Logged out");
+              router.replace("/login");
+            }}
+            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-ink font-semibold text-page"
+          >
+            <LogOut size={18} strokeWidth={1.75} /> Log out
+          </button>
+          <button
+            onClick={() => setLogoutOpen(false)}
+            className="flex h-12 w-full items-center justify-center font-semibold"
+          >
+            Stay signed in
+          </button>
+        </div>
+      </Sheet>
+
       <Sheet
         open={deleteOpen}
-        onClose={() => setDeleteOpen(false)}
+        onClose={() => {
+          setDeleteOpen(false);
+          setDeleteConfirmText("");
+        }}
         title={store.mode === "device" ? "Delete device data" : "Delete account"}
       >
         <div className="space-y-4">
@@ -757,15 +790,13 @@ function Shell() {
               </>
             ) : store.mode === "cloud" ? (
               <>
-                Account deletion is not self-serve yet. Email{" "}
-                <a className="font-semibold text-ink underline" href="mailto:aatifahmedsheikh@gmail.com?subject=Delete%20my%20Tabsy%20account">
-                  aatifahmedsheikh@gmail.com
-                </a>{" "}
-                from your account email and your profile will be deleted;
-                expense records stay in your groups under &ldquo;Deleted
-                user&rdquo; so everyone else&rsquo;s balances stay correct.
-                The button below only signs you out — it does not delete
-                anything.
+                This permanently deletes your account and profile — name,
+                email and UPI ID. Expenses and settlements you took part in
+                stay in their groups under &ldquo;Deleted user&rdquo; so
+                everyone else&rsquo;s balances don&rsquo;t break, and any
+                invite links you created stop working. This cannot be
+                undone. Groups stored only on this device are separate and
+                are not touched.
               </>
             ) : (
               <>
@@ -782,7 +813,27 @@ function Shell() {
               </p>
             ) : null,
           )}
+          {store.mode === "cloud" && (
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium text-muted">
+                Type DELETE to confirm
+              </span>
+              <input
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                className={inputClass}
+                aria-label="Type DELETE to confirm account deletion"
+              />
+            </label>
+          )}
           <button
+            disabled={
+              deleting ||
+              (store.mode === "cloud" && deleteConfirmText.trim() !== "DELETE")
+            }
             onClick={async () => {
               if (store.mode === "device") {
                 store.deleteDeviceData();
@@ -794,13 +845,24 @@ function Shell() {
                 return;
               }
               if (store.mode === "cloud") {
-                // No self-serve deletion endpoint yet; never fake it.
-                await store.signOut();
+                setDeleting(true);
+                try {
+                  await store.deleteAccount();
+                } catch (error) {
+                  setDeleting(false);
+                  toast.error("Account not deleted", {
+                    description:
+                      error instanceof Error
+                        ? error.message
+                        : "Something went wrong and nothing was deleted. Try again.",
+                  });
+                  return;
+                }
+                setDeleting(false);
                 setDeleteOpen(false);
-                toast("Signed out", {
-                  description: "Nothing was deleted. Email aatifahmedsheikh@gmail.com to delete your account.",
-                });
-                router.replace("/login");
+                setDeleteConfirmText("");
+                toast.success("Account deleted");
+                router.replace("/login?deleted=1");
                 return;
               }
               store.resetDemo();
@@ -809,10 +871,12 @@ function Shell() {
               setView("home");
               toast.success("Demo data cleared", { description: "Seed data was reset on this device." });
             }}
-            className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-owe font-semibold text-white"
+            className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-owe font-semibold text-white disabled:opacity-40"
           >
             {store.mode === "cloud"
-              ? "Sign out"
+              ? deleting
+                ? "Deleting…"
+                : "Delete my account"
               : store.mode === "device"
                 ? "Delete everything on this device"
                 : "Clear demo data"}
