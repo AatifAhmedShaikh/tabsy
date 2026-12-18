@@ -21,11 +21,16 @@ export function SessionCta() {
       if (!user || cancelled) return;
       const { data: profile } = await supabase
         .from("profiles")
-        .select("display_name")
+        .select("display_name, username")
         .eq("id", user.id)
         .maybeSingle();
       if (!cancelled) {
-        setName(profile?.display_name?.trim() || user.email || "your account");
+        setName(
+          profile?.display_name?.trim() ||
+            (profile?.username ? `@${profile.username}` : null) ||
+            user.email ||
+            "your account",
+        );
       }
     });
     return () => {

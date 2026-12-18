@@ -33,7 +33,7 @@ export function StickyCta() {
           Split the spend. Keep the friendship.
         </p>
         <Link
-          href="/login?next=/app%3Fnew%3D1"
+          href="/login?mode=signup&next=/app%3Fnew%3D1"
           tabIndex={shown ? 0 : -1}
           className="inline-flex h-11 shrink-0 items-center rounded-[14px] bg-mango px-4 font-semibold text-navy transition active:translate-y-px"
         >

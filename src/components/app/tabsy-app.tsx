@@ -453,6 +453,24 @@ function Shell() {
             className={inputClass}
           />
         </label>
+        {store.mode === "cloud" &&
+          (state.profile.username ? (
+            <div className="rounded-[14px] bg-surface px-4 py-3">
+              <span className="block text-sm font-medium text-muted">Username</span>
+              <span className="mt-0.5 block font-semibold">
+                @{state.profile.username}
+              </span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-muted">
+                Your login handle — it can&rsquo;t be changed yet. Your
+                display name above can, any time.
+              </span>
+            </div>
+          ) : (
+            <p className="rounded-[14px] bg-surface px-4 py-3 text-sm leading-relaxed text-muted">
+              This account has no username yet, so log in with your email
+              and password.
+            </p>
+          ))}
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-muted">UPI ID</span>
           <input
@@ -852,7 +870,7 @@ function Shell() {
       <Sheet open={logoutOpen} onClose={() => setLogoutOpen(false)} title="Log out?">
         <div className="space-y-4">
           <p className="leading-relaxed text-muted">
-            You&rsquo;ll need your email to sign in again on this device.
+            You&rsquo;ll need your username or email and your password to sign in again on this device.
             Your groups stay safe in your account, and any groups stored
             only on this device are untouched.
           </p>
