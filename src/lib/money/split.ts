@@ -139,13 +139,36 @@ export function splitPercentage(
 
 export interface SharesEntry {
   memberId: string;
-  /** Positive integer weight, at most 1000 (e.g. 2 for a couple). */
+  /**
+   * Positive integer weight. Decimal shares are scaled by
+   * SHARE_WEIGHT_SCALE before they get here (1.5 shares → weight 1500),
+   * so this is always an integer; see parseShareWeight.
+   */
   weight: number;
 }
 
-export const MAX_SHARE_WEIGHT = 1000;
+/**
+ * Decimal shares are scaled by this factor into integer weights before
+ * any split maths: 1.5 shares → 1500, 0.25 → 250. Three decimal places
+ * of shares is far beyond what anyone means, and integer weights keep
+ * the allocation exact (BigInt largest-remainder, no floats).
+ */
+export const SHARE_WEIGHT_SCALE = 1000;
 
-/** Shares split: "Aman counts double" → weights 2, 1, 1. */
+/** Largest share count a person can be given, before scaling. */
+export const MAX_SHARES = 1000;
+
+/**
+ * Largest scaled weight splitShares accepts: MAX_SHARES × scale.
+ * Note the server (migration 0002 validate_splits) still caps each
+ * stored weight at 1000, so the UI divides scaled weights by their GCD
+ * before sending (reduceShareWeights) — 1.5:1 is sent as 3:2. Only an
+ * irreducible weight above 1000 (e.g. 1.001 shares against 1) needs
+ * the server cap raised; the allocation maths here already copes.
+ */
+export const MAX_SHARE_WEIGHT = MAX_SHARES * SHARE_WEIGHT_SCALE;
+
+/** Shares split: "Aman counts double" → weights 2, 1, 1 (or 2000, 1000, 1000 scaled). */
 export function splitShares(
   totalMinor: number,
   entries: readonly SharesEntry[],
@@ -159,11 +182,120 @@ export function splitShares(
       entry.weight < 1 ||
       entry.weight > MAX_SHARE_WEIGHT
     ) {
-      throw new Error(`Shares must be whole numbers from 1 to ${MAX_SHARE_WEIGHT}.`);
+      throw new Error(
+        `Shares must be above 0 and at most ${MAX_SHARES}, with up to 3 decimal places (like 1.5).`,
+      );
     }
   }
 
   return allocateByWeights(totalMinor, entries);
+}
+
+/**
+ * Parse a typed share count ("1", "1.5", "0.25") into an integer weight
+ * scaled by SHARE_WEIGHT_SCALE. Exact string parsing — no floats, no
+ * rounding, no silent mangling: more than 3 decimal places, zero,
+ * negatives and non-numbers all throw with a message safe to show.
+ */
+export function parseShareWeight(input: string): number {
+  const raw = input.trim();
+  if (raw === "") {
+    throw new Error("Enter a number of shares, like 1 or 1.5.");
+  }
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(raw);
+  if (!match || (match[1] === "" && (match[2] ?? "") === "")) {
+    throw new Error(`“${raw}” doesn't look like a number of shares. Use numbers only, like 1 or 1.5.`);
+  }
+  const whole = match[1] === "" ? "0" : (match[1] as string);
+  const fraction = match[2] ?? "";
+  if (fraction.length > 3) {
+    throw new Error("Shares can have at most 3 decimal places, like 1.5 or 0.25.");
+  }
+  const weight =
+    BigInt(whole) * BigInt(SHARE_WEIGHT_SCALE) +
+    BigInt(fraction.padEnd(3, "0") || "0");
+  if (weight === 0n) {
+    throw new Error("Shares must be above 0. Remove the person instead if they aren't in this split.");
+  }
+  if (weight > BigInt(MAX_SHARE_WEIGHT)) {
+    throw new Error(`Shares can be at most ${MAX_SHARES} per person.`);
+  }
+  return Number(weight);
+}
+
+/** Render a scaled share weight back for an input field: 1500 → "1.5", 1000 → "1". */
+export function formatShareWeight(weight: number): string {
+  if (!Number.isSafeInteger(weight) || weight < 0) {
+    throw new Error("Share weight must be a non-negative whole number.");
+  }
+  const whole = Math.floor(weight / SHARE_WEIGHT_SCALE);
+  const fraction = weight % SHARE_WEIGHT_SCALE;
+  if (fraction === 0) return String(whole);
+  return `${whole}.${String(fraction).padStart(3, "0").replace(/0+$/, "")}`;
+}
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    [x, y] = [y, x % y];
+  }
+  return x;
+}
+
+/**
+ * Divide scaled share weights by their greatest common divisor,
+ * preserving every ratio exactly: [1500, 1000] → [3, 2],
+ * [1000, 1000] → [1, 1]. This keeps stored weights small (and within
+ * the server's current per-weight cap of 1000) without changing the
+ * allocation by a single minor unit — largest-remainder ordering is
+ * invariant under uniform scaling.
+ */
+export function reduceShareWeights(weights: readonly number[]): number[] {
+  const divisor = weights.reduce((acc, w) => gcd(acc, w), 0);
+  if (divisor <= 1) return [...weights];
+  return weights.map((w) => w / divisor);
+}
+
+/**
+ * Parse a typed percentage ("50", "12.5", "33.33") into exact basis
+ * points (5000, 1250, 3333). Two decimal places is the precision basis
+ * points can represent and what the server stores (weights must sum to
+ * exactly 10000), so a third decimal place is rejected with a clear
+ * message instead of being silently rounded. No floats anywhere.
+ */
+export function parsePercentageBps(input: string): number {
+  const raw = input.trim();
+  if (raw === "") {
+    throw new Error("Enter a percentage, like 50 or 12.5.");
+  }
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(raw);
+  if (!match || (match[1] === "" && (match[2] ?? "") === "")) {
+    throw new Error(`“${raw}” doesn't look like a percentage. Use numbers only, like 50 or 12.5.`);
+  }
+  const whole = match[1] === "" ? "0" : (match[1] as string);
+  const fraction = match[2] ?? "";
+  if (fraction.length > 2) {
+    throw new Error(
+      "Percentages can have at most 2 decimal places, like 33.33. Adjust the last person so the total makes 100%.",
+    );
+  }
+  const bps = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0") || "0");
+  if (bps > 10_000n) {
+    throw new Error("A percentage can't be more than 100%.");
+  }
+  return Number(bps);
+}
+
+/** Render basis points back for an input field: 3333 → "33.33", 1250 → "12.5", 10000 → "100". */
+export function formatPercentageBps(bps: number): string {
+  if (!Number.isSafeInteger(bps) || bps < 0) {
+    throw new Error("Basis points must be a non-negative whole number.");
+  }
+  const whole = Math.floor(bps / 100);
+  const fraction = bps % 100;
+  if (fraction === 0) return String(whole);
+  return `${whole}.${String(fraction).padStart(2, "0").replace(/0+$/, "")}`;
 }
 
 export interface ExactEntry {
