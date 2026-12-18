@@ -45,7 +45,7 @@ function SettleForm({
   onClose: () => void;
   target: SettleTarget | null;
 }) {
-  const { recordSettlement, mode, updateMemberUpi } = useTabsy();
+  const { recordSettlement, mode } = useTabsy();
   const you = group.members.find((m) => m.isYou) ?? group.members[0]!;
   const exponent = getCurrency(group.currency)?.exponent ?? 2;
   const [fromId, setFromId] = useState(target?.fromMemberId ?? you.id);
@@ -76,7 +76,7 @@ function SettleForm({
   const receiver = group.members.find((m) => m.id === toId);
   const payer = group.members.find((m) => m.id === fromId);
   const receiverIsYou = Boolean(receiver?.isYou);
-  // Real UPI links only for the user's own data (cloud or device) and
+  // Real UPI links only for the user's own data (cloud) and
   // only to a valid VPA the user entered — demo seed VPAs are fake.
   const canUpi =
     mode !== "demo" &&
@@ -264,27 +264,6 @@ function SettleForm({
               <p className="text-sm text-muted">
                 {receiver.name} has no UPI ID saved, so pay another way and record it below.
               </p>
-            )}
-            {mode === "device" && group.currency === "INR" && receiver && !receiverIsYou && !validateVpa(receiver.upiId ?? "") && (
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-muted">
-                  {receiver.name}&rsquo;s UPI ID (optional)
-                </span>
-                <input
-                  defaultValue={receiver.upiId ?? ""}
-                  key={receiver.id}
-                  onChange={(e) => updateMemberUpi(group.id, receiver.id, e.target.value.trim())}
-                  placeholder="theirname@okhdfcbank"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  aria-label={`${receiver.name}'s UPI ID`}
-                  className={inputClass}
-                />
-                <span className="mt-1 block text-[13px] text-muted">
-                  Saved on this device only. Add it and the Pay via UPI
-                  button appears with the exact amount.
-                </span>
-              </label>
             )}
 
             <div>
