@@ -239,3 +239,39 @@ win over features (6), which win over design (8) and growth loops (6.12).
     SECURITY.md, with a generic "Wrong username/email or password"
     error so the UI never confirms which half failed. The one
     pre-existing account has `username = null` and logs in with email.
+
+14. **Payment rails follow the group's currency: UPI for INR, Venmo /
+    Cash App for USD.** Competitors' settlement integrations stop at
+    their home border (Venmo US-only, nothing for UPI), so Tabsy meets
+    each group where it already pays. Handles live on `profiles` next
+    to `upi_id` (migration 0006), stored canonically without @/$,
+    format-checked in client, RPC and table constraint, visible only
+    to groupmates under the existing RLS. Links are the apps' public
+    URL schemes (`venmo.com/<user>?txn=pay&amount=&note=`,
+    `cash.app/$<tag>/<amount>`; Cash App takes no note). The settle
+    sheet shows every option the payee has saved for that currency and
+    keeps the "did you pay?" confirmation — a link opening is never
+    treated as payment success. The client tolerates 0006 not being
+    applied yet (profile selects retry without the new columns), but
+    the migration should still land before the client deploy.
+
+15. **Settlements need the receiver's confirmation; no-account friends
+    settle by link.** A payer-recorded settlement is a claim, not a
+    fact: it stays `pending` and out of balances until the receiver
+    confirms (or rejects). Receiver-recorded settlements and those
+    involving placeholders confirm immediately — nobody exists who
+    could confirm them. This closes the unilateral-settlement hole
+    (audit H4) without slowing the common "they paid me, I record it"
+    path. The same pending state powers settle links: a placeholder
+    member's link (`/settle/<token>`, 192-bit, hash-only, 7 days,
+    revocable, max 3 active, max 5 claims, one outstanding claim)
+    shows only their amount to one named payee and that payee's
+    handles; "I've paid" creates a pending settlement at the
+    server-computed amount. The token holder can never move a balance
+    alone, see other members, or assert an amount. Cross-currency
+    netting is a suggestion layer only: one net cash payment at an
+    indicative rate plus per-group offset records, so group ledgers
+    stay exact and Tabsy never asserts an FX rate as truth. Re-split
+    on join touches equal splits only. Search, insights and recap are
+    free — the category's paywalls (daily caps, ads, paid search/
+    charts) are the competitor shortcoming Tabsy positions against.

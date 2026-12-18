@@ -41,10 +41,11 @@ ledger rows remain visible to the group as former members.
 
 Every RPC: `SECURITY DEFINER`, `search_path = ''`, schema-qualify everything,
 identity from `auth.uid()` (never a parameter), `EXECUTE` revoked from
-`public`/`anon` and granted to `authenticated`, except
-`get_invitation_preview` which is also granted to `anon`. Internal helpers
-(`require_member`, `log_activity`, conversion and split validation) have no
-client `EXECUTE` at all.
+`public`/`anon` and granted to `authenticated`, except the token-gated
+previews (`get_invitation_preview`, `get_settle_link_preview`) and
+`claim_settlement`, which are also granted to `anon`. Internal helpers
+(`require_member`, `log_activity`, conversion and split validation,
+`member_net_minor`, `settle_link_amount`) have no client `EXECUTE` at all.
 
 | RPC | Who | Extra checks |
 |---|---|---|
@@ -67,7 +68,13 @@ client `EXECUTE` at all.
 | `update_expense` | Creator, payer, or owner | `expected_version` optimistic concurrency (row locked); same validation as create; before/after logged |
 | `delete_expense` | Creator, payer, or owner | Soft delete; repeat delete is a no-op |
 | `restore_expense` | Creator or owner | — |
-| `record_settlement` | Payer or receiver; any active member when the counterparty is a placeholder or former member | Both parties in the group, `from <> to`, conversion validated as for expenses; idempotent |
+| `record_settlement` | Payer or receiver; any active member when the counterparty is a placeholder or former member | Both parties in the group, `from <> to`, conversion validated as for expenses; idempotent; `pending` until receiver confirms unless receiver recorded it or has no account |
+| `confirm_settlement` / `reject_settlement` | Receiver only | Pending only; confirm counts in balances, reject voids with reason; both logged |
+| `create_settle_link` | Any active member | Target must be an active placeholder (no account); payee an active account member; something must actually be owed; max 3 active links per person; 192-bit token, hash only, 7-day expiry |
+| `revoke_settle_link` | Creator or owner | Immediate; preview/claim then fail identically to an invalid token |
+| `get_settle_link_preview` | **Anonymous** | Returns only group label, owing person's name, one payee's name + payment handles, server-computed amount, claim state. No other members, balances or expenses |
+| `claim_settlement` | **Anonymous** (token holder) | Amount computed server-side from the ledger, never client-asserted; creates a **pending** settlement only; idempotent while a claim is outstanding; max 5 claims per link; link row locked |
+| `resplit_equal_expenses` | Any active member | Equal splits only, in range, member not already included; exact recomputation; non-equal counted as skipped; version bumped; logged |
 | `void_settlement` | Either party, whoever recorded it, or owner | Reason stored; voided settlements stop counting, stay in history |
 | `set_group_locked_rate` | Any active member | Currency supported, not the group currency, rate within sanity bounds |
 | `clear_group_locked_rate` | Owner | — |
@@ -77,7 +84,7 @@ client `EXECUTE` at all.
 Direct DML is revoked on: `profiles`, `groups`, `group_members`,
 `categories`, `expenses`, `expense_splits`, `settlements`, `currencies`,
 `fx_rates`, `fx_refresh_state`, `group_fx_rates`, `invitations`,
-`activity_logs`, `product_events`. The activity log is therefore append-only
+`settle_links`, `activity_logs`, `product_events`. The activity log is therefore append-only
 for clients: rows are written by RPCs, and no client role can update or
 delete them.
 
@@ -92,6 +99,40 @@ small counter table keyed by a hashed IP) is defence in depth — tokens are
 unguessable, so this guards against scraping cost, not guessing. **Status:
 firewall throttling is a deployment task, listed in SETUP.md; it is not in
 the migration.**
+
+## Settle links and settlement confirmation
+
+Threat model for the no-account settle link (migration 0008):
+
+- **Token theft / forwarding.** Whoever holds the link sees one
+  person's amount owed to one payee and that payee's payment handles —
+  the same handles groupmates already see — and can tap "I've paid".
+  That only creates a *pending* claim; balances move solely when the
+  payee confirms in the app. Worst case is a nuisance claim the payee
+  rejects. Links expire in 7 days, are revocable by creator/owner,
+  capped at 3 active per person and 5 claims per link, and the page
+  sends `Referrer-Policy: no-referrer` and `noindex`.
+- **Enumeration.** 192-bit random tokens, SHA-256 hash-only storage,
+  identical empty/invalid responses for unknown, expired, revoked and
+  archived-group tokens. No group/member IDs are returned.
+- **Amount tampering.** The amount is recomputed server-side from the
+  ledger at preview and again at claim (`settle_link_amount`, capped
+  at both sides' nets). The client sends only a payment-method label.
+- **Claim spam.** One outstanding pending claim per link (repeat taps
+  return it), link row locked during claim, 5-claim lifetime cap.
+- **Phishing.** The page renders only RPC data; query-string text is
+  never displayed, so the real domain cannot be dressed up with a fake
+  name or amount. Copy states Tabsy never moves money and the payee
+  must confirm.
+- **Confirmation symmetry.** In-app settlements follow the same rule:
+  payer-recorded = pending, receiver confirms/rejects. A payer cannot
+  unilaterally clear their own debt; a receiver cannot fabricate a
+  payment from someone else and have it count without that person's
+  claim existing first (receiver-recorded settlements are the
+  receiver asserting receipt, which only reduces what they are owed).
+
+Per-IP throttling of the anon settle RPCs at the platform firewall is
+the same defence-in-depth deployment task as invite preview.
 
 ## Auth
 

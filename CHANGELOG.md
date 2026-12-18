@@ -7,6 +7,60 @@ release ships.
 
 ## [Unreleased]
 
+### Added
+
+- Standout stack (migration `0008_standout_stack.sql`, apply before
+  deploying the client):
+  - **Settlement confirmation**: settlements recorded by the payer (or
+    claimed via settle link) start `pending` and do not count in
+    balances until the receiver confirms; receiver can reject.
+    Receiver-recorded and placeholder settlements confirm immediately.
+    Existing rows migrated `recorded` → `confirmed`.
+  - **No-account settle links** (`/settle/[token]`): per-person,
+    192-bit hash-only token, 7-day expiry, revocable, max 3 active per
+    person. Preview shows only that person's amount to one payee plus
+    the payee's handles; "I've paid" creates a pending claim at the
+    server-computed amount (idempotent, max 5 claims per link).
+  - **Cross-currency netting** in the People tab: one net payment at
+    an indicative/live rate plus guided per-group offset records.
+  - **Re-split on join**: include a member in past equal-split
+    expenses (all/since date), exact largest-remainder recomputation;
+    non-equal splits reported as skipped, never rewritten.
+  - **Free search + insights**: global expense search; group charts
+    (category donut, member bars, time bars) hand-rolled SVG.
+  - **Tabsy Recap**: group superlatives and a canvas-rendered
+    shareable recap card (Web Share / PNG download).
+  - Landing copy: "Unlimited expenses. No ads. No paywall." (true:
+    no caps, ads or paid tier exist in the product).
+
+### Fixed
+
+- Health-audit batch (migration `0007_audit_fixes.sql`): `@username`
+  login/reset works; live FX rates fetched from `fx_rates` as "auto"
+  (indicative fallback is labelled manual), editing a foreign expense
+  preserves its original rate/source server- and client-side, rate
+  editor always reachable; cross-device password reset via
+  `token_hash` callback + confirm-password; honest logout (verified,
+  clears account-scoped local data); loading/error states instead of
+  empty-state flash; archive confirm + unarchive, archived balances
+  called out; invite links reused instead of re-minted, per-link
+  revoke; placeholder claiming on join + owner merge UI; landing
+  header fits 360px; decimal shares/percentages exact; settlements-only
+  groups render; auth double-submit guard; backend vs credential
+  errors distinguished; friendly error mapping; removed members
+  carried through the client and excluded from new expenses.
+
+### Added
+
+- Venmo and Cash App settlement links for USD groups, alongside UPI
+  for INR (migration `0006_payment_handles.sql`:
+  `profiles.venmo_username` / `cash_app_tag`, format-checked, visible
+  only to groupmates; `update_profile` extended; settlement methods
+  `venmo` / `cashapp`). Handles are editable in the You tab and stored
+  without their @/$ sigil. The settle sheet shows every applicable
+  option for the payee and still asks "did you pay?" — Tabsy never
+  claims a payment succeeded. Venmo/Cash App are US-only, USD amounts.
+
 ### Changed
 
 - Sign-in is now username + email + password (migration

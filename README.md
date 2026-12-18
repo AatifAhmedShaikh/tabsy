@@ -4,12 +4,13 @@
 
 Tabsy is a shared-expense web app for friend groups and shared households in
 India. Create a group, add expenses as they happen, see who owes whom, and
-settle up — with the UPI app you already use.
+settle up — with the payment app you already use (UPI in India; Venmo
+and Cash App for USD groups).
 
 Tabsy records expenses and settlements. It never holds, moves or processes
-money, and it never claims a payment succeeded. When you tap "Pay via UPI",
-Tabsy opens your UPI app with the amount filled in; afterwards it asks whether
-you paid, and you confirm.
+money, and it never claims a payment succeeded. When you tap "Pay via UPI"
+(or Venmo / Cash App in a USD group), Tabsy opens that app with the amount
+filled in; afterwards it asks whether you paid, and you confirm.
 
 ## Screenshots
 
@@ -63,7 +64,13 @@ weekend) so no real person's expenses are shown.
   group gets a colour and an emoji, so it feels like its own chat.
 - **Friends before accounts.** Sync contacts or add people by name and
   start recording expenses before anyone else has joined; the People
-  tab totals where you stand with each person across every group.
+  tab totals where you stand with each person across every group. When
+  they open an invite link they can claim the name they were added under,
+  so their history stays theirs; if they joined as someone new instead,
+  the group owner can merge the duplicate rows from the invite sheet.
+  Invite links last 7 days and are reused on the device that created
+  them instead of re-minted on every share; the owner can revoke them
+  from the same sheet.
 - **Fast expense entry.** Amount, description, done. Equal split by default;
   exact, percentage and shares when you need them. Payer, participants, date,
   category and note are one tap away, never in the way.
@@ -75,9 +82,29 @@ weekend) so no real person's expenses are shown.
 - **Balances you can check.** Each person's net position in plain words, a
   simplified "who pays whom" plan, and the raw pair-by-pair debts underneath
   it so the simplification can be trusted.
-- **Settle up over UPI.** Pay the exact amount through a UPI deep link (or a
-  QR code on desktop), record cash and bank payments too, and nudge whoever
-  owes you on WhatsApp with the amount already written.
+- **Settle up in one tap.** Pay the exact amount through a UPI deep link
+  (or a QR code on desktop) in INR groups, or Venmo / Cash App links in
+  USD groups. Record cash and bank payments too, and nudge whoever owes
+  you on WhatsApp with the amount already written. A settlement the
+  payer records stays **pending** until the receiver confirms it —
+  balances never move on one person's say-so.
+- **No-account settle links.** Friends who never joined get a link that
+  shows only what they owe one person, with that person's payment
+  handles. They pay in their own app, tap "I've paid", and the receiver
+  confirms in Tabsy. No download, no account, 7-day expiry, revocable.
+- **Cross-currency netting.** Owe each other in two groups in different
+  currencies? The People tab nets it to one payment at an indicative
+  rate, with guided per-group offset records so every group's books
+  still zero exactly.
+- **Re-split on join.** Someone joins late? Include them in past
+  equal-split expenses (all, or since a date) with exact recomputation;
+  exact/percentage/shares splits are never rewritten.
+- **Search and insights, free.** Global expense search by description,
+  person, group or amount; per-group charts for category, member and
+  time. Unlimited expenses, no ads, no paywall — search and charts are
+  not a subscription here.
+- **Tabsy Recap.** Group superlatives (The Bank, The Ghost, Fastest
+  Settler…) and a shareable recap card image when the group settles.
 - **An audit trail.** Every expense, edit, settlement and membership change
   lands in the group's activity feed, with before/after for edits.
 - **Installable.** Tabsy is a PWA. Add it to your home screen and long-press
@@ -98,7 +125,8 @@ You): signed out it
 redirects to `/login`, signed in every read is RLS-scoped to your
 memberships and every write goes through the Postgres RPCs in
 `supabase/migrations`. Everything else — profile and settings in the You
-tab, `/join/[token]` invites, privacy and terms — hangs off those.
+tab, `/join/[token]` invites, `/settle/[token]` no-account settle
+links, privacy and terms — hangs off those.
 Seed/demo data appears only in the landing demo and in local builds with
 no Supabase keys (clearly labelled dev demo); it is never uploaded.
 
@@ -148,24 +176,46 @@ requires sign-in and shows only real account data.
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable key (safe in the browser; RLS is the boundary) |
 | `NEXT_PUBLIC_SITE_URL` | Canonical site URL for invite links and OG images |
-| `SUPABASE_SECRET_KEY` | Server-only. Used solely by account deletion and the FX-rate refresh. Never prefix with `NEXT_PUBLIC_`. |
 
-Phase B adds `RESEND_API_KEY` and `CRON_SECRET`. See `.env.example`.
+That is all the app reads. There is no required server secret:
+`SUPABASE_SECRET_KEY` is **not** used by the app code (account deletion is
+the `delete_my_account` RPC, FX rates are fetched without a key) — do not
+add it to Vercel just because older docs listed it. If a future server job
+needs it, it stays server-only and never gets a `NEXT_PUBLIC_` prefix.
+`RESEND_API_KEY` / `CRON_SECRET` in `.env.example` are Phase B placeholders,
+also not required.
 
 ### Database
 
-The schema is one migration: `supabase/migrations/0001_initial_schema.sql`.
+The schema is eight migrations, applied in order:
+
+| Migration | What it adds |
+|---|---|
+| `0001_initial_schema.sql` | Tables, RLS, RPCs (groups, expenses, settlements, invitations, placeholder claiming, `merge_members`) |
+| `0002_security_hardening.sql` | Hardened RPCs; invite links capped at 10 active per group, oldest auto-revoked |
+| `0003_fix_group_balances.sql` | `group_balances` result-type fix |
+| `0004_delete_account.sql` | Self-serve account deletion (`delete_my_account`) |
+| `0005_username.sql` | Username + password sign-in (replaces email codes / magic links) |
+| `0006_payment_handles.sql` | Venmo and Cash App settlement handles alongside UPI |
+| `0007_audit_fixes.sql` | Health-audit fixes (FX, invites, claiming, auth) |
+| `0008_standout_stack.sql` | Settlement confirmation, no-account settle links, re-split on join |
+
 With the Supabase CLI linked to your project:
 
 ```bash
-supabase db push
-supabase gen types typescript --linked > src/lib/database.types.ts
+supabase db push   # applies 0001-0008 in order
 ```
 
+Apply all eight before deploying the client — sign-up calls
+`username_available` (0005) and fails closed without it, and the
+standout-stack client selects `settlements.source` (0008). There are no
+generated DB types to commit; the client types its RPC/table rows by hand
+in `src/lib/cloud.ts`.
+
 `docs/SETUP.md` is the full checklist for the parts code cannot do: creating
-the Supabase project, the OTP email template, custom SMTP (the
-built-in sender's limits will break OTP login — read that section), and
-Vercel configuration.
+the Supabase project, username/password auth settings, custom SMTP (only
+password-reset email depends on it — sign-in sends no email), and Vercel
+configuration.
 
 ### Tests
 
@@ -190,7 +240,7 @@ src/
   lib/
     money/        Parsing, formatting, splits, FX conversion, balances,
                   settlement suggestions — pure and property-tested
-    fx/           Exchange-rate provider interface and refresh
+    fx-rates.ts   Exchange-rate fetching
     supabase/     Browser/server clients (@supabase/ssr)
   proxy.ts        Session refresh
 supabase/
@@ -215,9 +265,9 @@ docs/             Product spec, architecture, design, security, setup,
 ## Deployment
 
 Import the repo into Vercel, add the env vars above, set the function region
-to `bom1`, and add the production domain to Supabase's redirect URLs. Keep
-public signups disabled in Supabase until the RLS/RPC tests pass. The full
-sequence, including the phone smoke test, is in
-[docs/SETUP.md](docs/SETUP.md).
+to `bom1`, and add the production domain to Supabase's redirect URLs.
+Sign-ups stay enabled with confirm-email off (username + password returns a
+session immediately; see `docs/SETUP.md` step 2). The full sequence,
+including the phone smoke test, is in [docs/SETUP.md](docs/SETUP.md).
 
 Exchange rates by [Exchange Rate API](https://www.exchangerate-api.com).
