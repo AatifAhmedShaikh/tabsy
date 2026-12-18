@@ -1,0 +1,170 @@
+# Tabsy
+
+**Split the spend. Keep the friendship.**
+
+Tabsy is a shared-expense web app for friend groups and shared households in
+India. Create a group, add expenses as they happen, see who owes whom, and
+settle up — with the UPI app you already use.
+
+Tabsy records expenses and settlements. It never holds, moves or processes
+money, and it never claims a payment succeeded. When you tap "Pay via UPI",
+Tabsy opens your UPI app with the amount filled in; afterwards it asks whether
+you paid, and you confirm.
+
+## What it does
+
+- **Groups with their own colour.** A Goa trip, a flat, a dinner crew — each
+  group gets a colour and an emoji, so it feels like its own chat.
+- **Friends before accounts.** Add people by name and start recording expenses
+  before anyone else has joined. When they open your invite link, they claim
+  their name and keep the history.
+- **Fast expense entry.** Amount, description, done. Equal split by default;
+  exact, percentage and shares when you need them. Payer, participants, date,
+  category and note are one tap away, never in the way.
+- **Spend in any currency.** On a trip abroad, enter expenses in AED or THB.
+  Tabsy converts them into the group's settlement currency (INR by default) at
+  a rate you can see and override, and remembers the currency so the next
+  expense needs no extra taps. Groups can also lock a trip rate so everyone
+  converts the same way.
+- **Balances you can check.** Each person's net position in plain words, a
+  simplified "who pays whom" plan, and the raw pair-by-pair debts underneath
+  it so the simplification can be trusted.
+- **Settle up over UPI.** Pay the exact amount through a UPI deep link (or a
+  QR code on desktop), record cash and bank payments too, and nudge whoever
+  owes you on WhatsApp with the amount already written.
+- **An audit trail.** Every expense, edit, settlement and membership change
+  lands in the group's activity feed, with before/after for edits.
+- **Installable.** Tabsy is a PWA. Add it to your home screen and long-press
+  for "Add expense".
+
+Sign-in will be Google or a 6-digit email code. No passwords.
+
+## Status
+
+The product UI, money engine and database are built. Until a Supabase
+project is connected (see [docs/SETUP.md](docs/SETUP.md)), the deployed app
+runs in local-first demo mode: groups live in your browser with realistic
+seed data, and every flow — expenses, splits, currency conversion, settling,
+invites, wrap-up — works end to end on one device. The Postgres schema,
+RLS policies and RPCs in `supabase/migrations` are ready to apply; wiring
+auth and sync is the next milestone.
+
+## Stack
+
+- [Next.js](https://nextjs.org) (App Router) + TypeScript, Tailwind CSS,
+  Lucide icons, Bricolage Grotesque + Figtree
+- [Supabase](https://supabase.com) — Auth (Google OAuth + email OTP),
+  Postgres, Row Level Security
+- Zod for validation, Vitest + fast-check for tests, Playwright for E2E
+- Deployed on Vercel (functions in `bom1`), database in Supabase `ap-south-1`
+
+Two design decisions shape the codebase:
+
+1. **All writes go through Postgres RPCs.** Ledger tables are closed to
+   direct client writes; `SECURITY DEFINER` functions check membership and
+   role, validate the money invariants, and write the activity log in the same
+   transaction. The split algorithm itself lives once, in `src/lib/money`,
+   property-tested; the database verifies its results rather than
+   re-implementing it.
+2. **Ledger rows reference group members, not accounts.** That is what lets
+   placeholders, former members and deleted accounts keep their place in the
+   books without rewriting history.
+
+Money is integer minor units everywhere — paise for INR — with `BigInt`
+arithmetic in TypeScript and `numeric` in Postgres. No floats touch an amount.
+
+## Running locally
+
+```bash
+npm install
+cp .env.example .env.local   # fill in your Supabase keys (see below)
+npm run dev
+```
+
+Open http://localhost:3000.
+
+Without Supabase keys the app runs in a local-first demo mode: the full
+product surface works against local data so it can be reviewed and deployed,
+but accounts and shared data need a real project. The demo is labelled as a
+demo in the UI.
+
+### Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable key (safe in the browser; RLS is the boundary) |
+| `NEXT_PUBLIC_SITE_URL` | Canonical site URL for invite links and OG images |
+| `SUPABASE_SECRET_KEY` | Server-only. Used solely by account deletion and the FX-rate refresh. Never prefix with `NEXT_PUBLIC_`. |
+
+Phase B adds `RESEND_API_KEY` and `CRON_SECRET`. See `.env.example`.
+
+### Database
+
+The schema is one migration: `supabase/migrations/0001_initial_schema.sql`.
+With the Supabase CLI linked to your project:
+
+```bash
+supabase db push
+supabase gen types typescript --linked > src/lib/database.types.ts
+```
+
+`docs/SETUP.md` is the full checklist for the parts code cannot do: creating
+the Supabase project, Google OAuth, the OTP email template, custom SMTP (the
+built-in sender's limits will break OTP login — read that section), and
+Vercel configuration.
+
+### Tests
+
+```bash
+npx tsc --noEmit    # typecheck
+npm run lint
+npm test            # Vitest unit + fast-check property tests
+npm run build
+```
+
+Money logic is covered by property tests: split shares always sum to the
+total, balances always sum to zero, applying the suggested settlements zeroes
+every balance, and currency conversion round-trips within one minor unit —
+including zero-decimal (JPY) and three-decimal (KWD) currencies.
+
+## Project structure
+
+```
+src/
+  app/            Routes: landing, groups, join, profile, OG images
+  components/     UI, themed to the tokens in docs/DESIGN.md
+  lib/
+    money/        Parsing, formatting, splits, FX conversion, balances,
+                  settlement suggestions — pure and property-tested
+    fx/           Exchange-rate provider interface and refresh
+    supabase/     Browser/server clients (@supabase/ssr)
+  proxy.ts        Session refresh
+supabase/
+  migrations/     Schema, RLS policies, RPCs
+  analytics/      Metric queries (see docs/METRICS.md)
+docs/             Product spec, architecture, design, security, setup,
+                  metrics, decisions
+```
+
+## Documentation
+
+- [Product spec](docs/PRODUCT_SPEC.md) — what Tabsy does and deliberately
+  does not do
+- [Architecture](docs/ARCHITECTURE.md) — data model, RPC contract, money and
+  multi-currency rules
+- [Design](docs/DESIGN.md) — tokens, layout, wireframes, voice
+- [Security](docs/SECURITY.md) — RLS and the RPC permission matrix
+- [Setup](docs/SETUP.md) — the human checklist: Supabase, Google, SMTP, Vercel
+- [Metrics](docs/METRICS.md) — north star, events, definitions
+- [Decisions](docs/DECISIONS.md) — ADR log and known trade-offs
+
+## Deployment
+
+Import the repo into Vercel, add the env vars above, set the function region
+to `bom1`, and add the production domain to Supabase's redirect URLs. Keep
+public signups disabled in Supabase until the RLS/RPC tests pass. The full
+sequence, including the phone smoke test, is in
+[docs/SETUP.md](docs/SETUP.md).
+
+Exchange rates by [Exchange Rate API](https://www.exchangerate-api.com).
