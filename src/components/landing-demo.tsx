@@ -146,7 +146,7 @@ export function LandingDemo() {
             <RotateCcw size={14} strokeWidth={2} /> Reset demo
           </button>
         </div>
-        <p className="mt-4 text-sm font-medium text-navy/70">
+        <p className="mt-4 text-sm font-medium text-navy/85">
           {yourNet === 0 ? "Your position" : yourNet > 0 ? "You're owed" : "You owe"}
         </p>
         <p className="amount text-[44px] font-extrabold leading-none">
@@ -205,7 +205,7 @@ export function LandingDemo() {
               inputMode="decimal"
               placeholder="Type an amount"
               aria-label="Custom amount in rupees"
-              className="h-12 w-full rounded-[12px] border border-line bg-surface pl-9 pr-4 text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none"
+              className="h-12 w-full rounded-[12px] border border-line bg-surface pl-9 pr-4 text-ink placeholder:text-muted focus:border-ink focus:outline-none"
             />
           </div>
           <button

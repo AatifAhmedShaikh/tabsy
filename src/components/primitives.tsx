@@ -159,7 +159,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex h-[52px] items-center justify-center gap-2 rounded-[14px] bg-mango px-6 text-base font-semibold text-navy transition active:translate-y-px active:brightness-95 disabled:cursor-not-allowed disabled:opacity-45 ${className}`}
+      className={`inline-flex h-[52px] items-center justify-center gap-2 rounded-[14px] bg-mango px-6 text-base font-semibold text-navy shadow-[var(--shadow-card)] transition hover:brightness-[1.04] active:translate-y-px active:brightness-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none ${className}`}
     >
       {children}
     </button>
@@ -182,7 +182,7 @@ export function SecondaryButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex h-[52px] items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink px-6 text-base font-semibold text-ink transition active:translate-y-px disabled:opacity-45 ${className}`}
+      className={`inline-flex h-[52px] items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink px-6 text-base font-semibold text-ink transition hover:bg-surface2 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 ${className}`}
     >
       {children}
     </button>
@@ -225,14 +225,14 @@ export function Sheet({
         onClick={onClose}
       />
       <div
-        className={`sheet-in relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-surface shadow-[var(--shadow-sheet)] sm:rounded-[24px] ${wide ? "sm:max-w-[640px]" : "sm:max-w-[520px]"}`}
+        className={`sheet-in relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-line bg-sheet shadow-[var(--shadow-sheet)] sm:rounded-[24px] ${wide ? "sm:max-w-[640px]" : "sm:max-w-[520px]"}`}
       >
         <div className="flex items-center justify-between px-5 pb-1 pt-4">
           <h2 className="font-display text-[22px] font-bold tracking-tight">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-surface2 text-ink"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-surface2 text-ink transition hover:border hover:border-linestrong active:translate-y-px"
           >
             <X size={20} strokeWidth={1.75} />
           </button>
@@ -264,7 +264,7 @@ export function Field({
 }
 
 export const inputClass =
-  "h-[52px] w-full rounded-[12px] border border-line bg-surface px-4 text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none";
+  "h-[52px] w-full rounded-[12px] border border-linestrong bg-input px-4 text-ink placeholder:text-muted transition focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60";
 
 export function Chip({
   active,
@@ -280,10 +280,10 @@ export function Chip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition active:translate-y-px ${
+      className={`inline-flex h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition active:translate-y-px ${
         active
-          ? "border-navy bg-navy text-white"
-          : "border-line bg-surface text-ink hover:border-muted"
+          ? "border-ink bg-ink text-page"
+          : "border-linestrong bg-surface text-ink hover:border-ink"
       }`}
     >
       {children}

@@ -38,6 +38,7 @@ import { GroupView } from "./group-view";
 import { CreateGroupSheet, InviteSheet } from "./create-group";
 import { AddExpenseSheet } from "./add-expense";
 import { AppSkeleton } from "./app-skeleton";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 type View = "home" | "activity" | "you";
 
@@ -177,12 +178,15 @@ function Shell() {
     <div className="mx-auto w-full max-w-[760px] px-5 pb-28 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-7 lg:pt-10">
       <div className="flex items-center justify-between lg:hidden">
         <Logo size={28} />
-        <button
-          onClick={() => setCreateOpen(true)}
-          className="inline-flex h-11 items-center gap-1.5 rounded-full bg-mango px-4 font-semibold text-navy"
-        >
-          <Plus size={18} strokeWidth={2.25} /> New group
-        </button>
+        <div className="flex items-center gap-2">
+          <ThemeToggle onChange={(choice) => store.updateProfile({ theme: choice })} />
+          <button
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex h-11 items-center gap-1.5 rounded-full bg-mango px-4 font-semibold text-navy transition hover:brightness-[1.04] active:translate-y-px"
+          >
+            <Plus size={18} strokeWidth={2.25} /> New group
+          </button>
+        </div>
       </div>
 
       <h1 className="mt-6 font-display text-[28px] font-extrabold tracking-tight lg:mt-0">
@@ -190,7 +194,7 @@ function Shell() {
       </h1>
 
       {store.mode === "device" && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+        <div className="mt-4 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
           <Smartphone size={20} strokeWidth={1.75} className="shrink-0" />
           <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
             <span className="font-semibold">On this device only.</span>{" "}
@@ -209,7 +213,7 @@ function Shell() {
       )}
 
       {store.mode === "cloud" && store.pendingDeviceGroupCount > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+        <div className="mt-4 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
           <CloudUpload size={20} strokeWidth={1.75} className="shrink-0" />
           <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
             <span className="font-semibold">
@@ -281,7 +285,7 @@ function Shell() {
 
       {sortedGroups.length === 0 ? (
         <div className="mt-4 space-y-3">
-          <div className="rounded-[20px] bg-surface px-5 py-6">
+          <div className="card rounded-[20px] px-5 py-6">
             <ReceiptIllustration size={52} />
             <p className="mt-3 font-display text-[20px] font-bold">Your groups will live here</p>
             <p className="mt-1.5 max-w-[52ch] leading-relaxed text-muted">
@@ -467,7 +471,7 @@ function Shell() {
           <select
             value={state.profile.defaultCurrency}
             onChange={(e) => store.updateProfile({ defaultCurrency: e.target.value })}
-            className="h-10 rounded-[10px] border border-line bg-surface px-3 font-semibold focus:outline-none"
+            className="h-11 rounded-[10px] border border-linestrong bg-input px-3 font-semibold focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
             aria-label="Default currency"
           >
             {["INR", "USD", "EUR", "GBP", "AED", "SGD"].map((code) => (
@@ -478,7 +482,7 @@ function Shell() {
       </div>
 
       {store.mode === "device" ? (
-        <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+        <div className="mt-8 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
           <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
             <span className="font-semibold">On this device only — no account.</span>{" "}
             <span className="text-muted">
@@ -495,7 +499,7 @@ function Shell() {
           </Link>
         </div>
       ) : store.mode === "cloud" ? (
-        <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+        <div className="mt-8 flex flex-wrap items-center gap-3 card rounded-[16px] px-4 py-4">
           <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
             <span className="font-semibold">Signed in{store.userEmail ? ` as ${store.userEmail}` : ""}.</span>{" "}
             <span className="text-muted">
@@ -511,7 +515,7 @@ function Shell() {
           </button>
         </div>
       ) : !store.cloudConfigured ? (
-        <div className="mt-8 rounded-[16px] bg-surface px-4 py-4">
+        <div className="mt-8 card rounded-[16px] px-4 py-4">
           <p className="text-sm leading-relaxed">
             <span className="font-semibold">Dev demo — no Supabase keys in this build.</span>{" "}
             <span className="text-muted">Seed data on this device only. Production sends signed-out visitors to the login page.</span>
@@ -533,7 +537,7 @@ function Shell() {
             <span className="flex-1 font-medium">{group.name}</span>
             <button
               onClick={() => exportCsv(group)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border-[1.5px] border-ink px-4 text-sm font-semibold"
+              className="inline-flex h-11 items-center gap-1.5 rounded-full border-[1.5px] border-ink px-4 text-sm font-semibold transition hover:bg-surface2 active:translate-y-px"
             >
               <Download size={16} strokeWidth={1.75} /> CSV
             </button>
@@ -542,7 +546,7 @@ function Shell() {
       </ul>
 
       {!store.cloudConfigured && (
-      <div className="mt-10 rounded-[16px] bg-surface px-4 py-4">
+      <div className="mt-10 card rounded-[16px] px-4 py-4">
         <p className="font-semibold">Dev demo data lives on this device</p>
         <p className="mt-1 text-sm leading-relaxed text-muted">
           This build has no Supabase keys, so seed groups are stored in
@@ -673,7 +677,7 @@ function Shell() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
         aria-label="Main"
       >
-        <div className="mx-auto grid max-w-[520px] grid-cols-4">
+        <div className="mx-auto grid max-w-[520px] grid-cols-[1fr_1fr_72px_1fr_1fr]">
           {(
             [
               { value: "home", label: "Home", icon: Home },
@@ -687,15 +691,13 @@ function Shell() {
                 setView(item.value);
               }}
               aria-current={view === item.value && !selectedGroup}
-              className={`flex h-16 flex-col items-center justify-center gap-1 text-[12px] font-medium ${
-                view === item.value && !selectedGroup ? "text-ink" : "text-muted"
-              }`}
+              className={`flex h-16 flex-col items-center justify-center gap-1 text-[12px] font-medium transition ${view === item.value && !selectedGroup ? "text-ink" : "text-muted hover:text-ink"}`}
             >
               <item.icon size={23} strokeWidth={1.75} />
               {item.label}
             </button>
           ))}
-          <div className="flex items-start justify-center">
+          <div className="flex items-start justify-center justify-self-center">
             <button
               onClick={() => (lastGroup ? setQuickAddOpen(true) : setCreateOpen(true))}
               aria-label="Add expense"
@@ -710,8 +712,8 @@ function Shell() {
               setView("you");
             }}
             aria-current={view === "you" && !selectedGroup}
-            className={`flex h-16 flex-col items-center justify-center gap-1 text-[12px] font-medium ${
-              view === "you" && !selectedGroup ? "text-ink" : "text-muted"
+            className={`col-span-2 flex h-16 flex-col items-center justify-center gap-1 text-[12px] font-medium transition ${
+              view === "you" && !selectedGroup ? "text-ink" : "text-muted hover:text-ink"
             }`}
           >
             <CircleUserRound size={23} strokeWidth={1.75} />

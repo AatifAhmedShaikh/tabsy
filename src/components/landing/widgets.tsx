@@ -22,7 +22,7 @@ function WidgetShell({
     <div className="flex h-full flex-col overflow-hidden rounded-[24px] border border-line bg-surface">
       <div className="px-5 pb-4 pt-5 text-navy" style={{ background: color }}>
         <h3 className="font-display text-[19px] font-bold leading-tight">{title}</h3>
-        <p className="mt-1 text-sm font-medium text-navy/70">{blurb}</p>
+        <p className="mt-1 text-sm font-medium text-navy/85">{blurb}</p>
       </div>
       <div className="flex flex-1 flex-col px-5 py-4">{children}</div>
     </div>
@@ -103,7 +103,7 @@ export function SplitWidget() {
         ))}
       </div>
       <div className="mt-auto pt-5">
-        <div className="rounded-[16px] bg-surface2 px-4 py-3.5">
+        <div className="card rounded-[16px]2 px-4 py-3.5">
           <p className="text-[15px] text-ink">
             Each share is{" "}
             <span className="amount font-bold">{formatMoney(perPerson, "INR")}</span>.{" "}
@@ -186,7 +186,7 @@ export function CurrencyWidget() {
         className="mt-2 w-full accent-[#14213D]"
       />
       <div className="mt-auto pt-5">
-        <div className="rounded-[16px] bg-surface2 px-4 py-3.5">
+        <div className="card rounded-[16px]2 px-4 py-3.5">
           <p className="flex items-center gap-2 text-[15px] text-ink">
             <span className="amount font-bold">{formatMoney(inrMinor, "INR")}</span>
             <ArrowRight size={16} aria-hidden="true" />
@@ -242,13 +242,13 @@ export function SettleWidget() {
         className="mt-4 grid grid-cols-2 gap-3 text-center"
         aria-live="polite"
       >
-        <div className="rounded-[16px] bg-surface2 px-3 py-3">
+        <div className="card rounded-[16px]2 px-3 py-3">
           <p className="text-[13px] font-medium text-muted">You</p>
           <p className="amount text-[17px] font-bold text-ink">
             {paid ? "All square" : `Owe ${formatMoney(amountMinor, "INR")}`}
           </p>
         </div>
-        <div className="rounded-[16px] bg-surface2 px-3 py-3">
+        <div className="card rounded-[16px]2 px-3 py-3">
           <p className="text-[13px] font-medium text-muted">Riya</p>
           <p className="amount text-[17px] font-bold text-ink">
             {paid ? "All square" : `Owed ${formatMoney(amountMinor, "INR")}`}
