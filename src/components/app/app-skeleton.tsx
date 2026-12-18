@@ -40,8 +40,8 @@ export function AppSkeleton({ label = "Opening your groups…" }: { label?: stri
         aria-hidden="true"
         className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <div className="mx-auto grid h-16 max-w-[520px] grid-cols-4 items-center justify-items-center">
-          {[0, 1, 2, 3].map((i) => (
+        <div className="mx-auto grid h-16 max-w-[520px] grid-cols-[1fr_1fr_72px_1fr_1fr] items-center justify-items-center">
+          {[0, 1, 2, 3, 4].map((i) => (
             <div key={i} className="h-6 w-6 rounded-full bg-surface2 motion-safe:animate-pulse" />
           ))}
         </div>

@@ -108,7 +108,7 @@ function CreateGroupForm({
           <p className="font-display text-[26px] font-extrabold leading-tight">
             {emoji} {name.trim() || "Your group"}
           </p>
-          <p className="mt-1 text-sm font-medium text-navy/70">
+          <p className="mt-1 text-sm font-medium text-navy/85">
             {TYPE_LABEL[type]} · settles in {currency}
           </p>
         </div>
@@ -171,7 +171,7 @@ function CreateGroupForm({
                 aria-pressed={color === c.value}
                 aria-label={`${c.name} colour`}
                 onClick={() => setColor(c.value)}
-                className={`h-10 w-10 rounded-full transition ${color === c.value ? "ring-2 ring-ink ring-offset-2 ring-offset-surface" : ""}`}
+                className={`h-11 w-11 rounded-full border border-navy/20 transition ${color === c.value ? "ring-2 ring-ink ring-offset-2 ring-offset-sheet" : "hover:scale-105"}`}
                 style={{ background: c.value }}
               />
             ))}
@@ -184,7 +184,7 @@ function CreateGroupForm({
             value={currency}
             onChange={(e) => setCurrency(e.target.value)}
             aria-label="Group currency"
-            className="h-10 rounded-[10px] border border-line bg-surface px-3 font-semibold text-ink focus:outline-none"
+            className="h-11 rounded-[10px] border border-linestrong bg-input px-3 font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
           >
             {["INR", "USD", "EUR", "GBP", "AED", "SGD", "THB", "JPY"].map((code) => (
               <option key={code} value={code}>{code}</option>
@@ -202,13 +202,13 @@ function CreateGroupForm({
           {names.length > 0 && (
             <div className="mb-2.5 flex flex-wrap gap-2">
               {names.map((n) => (
-                <span key={n} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface2 pl-3.5 pr-1.5 text-sm font-medium">
+                <span key={n} className="inline-flex h-11 items-center gap-1 rounded-full bg-surface2 pl-4 pr-1 text-sm font-medium">
                   {n}
                   <button
                     type="button"
                     aria-label={`Remove ${n}`}
                     onClick={() => setNames((prev) => prev.filter((x) => x !== n))}
-                    className="flex h-6 w-6 items-center justify-center rounded-full bg-surface"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-surface transition hover:border hover:border-linestrong"
                   >
                     <X size={14} />
                   </button>
@@ -321,7 +321,7 @@ export function InviteSheet({
         <div className="space-y-4">
           <div className="rounded-[16px] px-4 py-4 text-navy" style={{ background: group.color }}>
             <p className="font-display text-xl font-bold">{group.emoji} {group.name}</p>
-            <p className="mt-0.5 text-sm font-medium text-navy/70">
+            <p className="mt-0.5 text-sm font-medium text-navy/85">
               {group.members.length} {group.members.length === 1 ? "member" : "members"} so far
             </p>
           </div>
@@ -368,7 +368,7 @@ export function InviteSheet({
       <div className="space-y-4">
         <div className="rounded-[16px] px-4 py-4 text-navy" style={{ background: group.color }}>
           <p className="font-display text-xl font-bold">{group.emoji} {group.name}</p>
-          <p className="mt-0.5 text-sm font-medium text-navy/70">
+          <p className="mt-0.5 text-sm font-medium text-navy/85">
             {group.members.length} {group.members.length === 1 ? "member" : "members"} so far
           </p>
         </div>

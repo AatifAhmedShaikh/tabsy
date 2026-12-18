@@ -368,7 +368,7 @@ function AddExpenseForm({
                 setCurrency(e.target.value);
                 setManualRate(null);
               }}
-              className="h-[64px] shrink-0 rounded-[14px] border border-line bg-surface2 px-3 font-semibold text-ink focus:border-ink focus:outline-none"
+              className="h-[64px] shrink-0 rounded-[14px] border border-linestrong bg-surface2 px-3 font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
             >
               {currencyOptions.map((code) => (
                 <option key={code} value={code}>
@@ -387,7 +387,7 @@ function AddExpenseForm({
                 inputMode="decimal"
                 placeholder="0"
                 aria-label="Amount"
-                className="amount h-[64px] w-full rounded-[14px] border border-line bg-surface pl-11 pr-4 text-[30px] font-extrabold text-ink placeholder:text-muted/50 focus:border-ink focus:outline-none"
+                className="amount h-[64px] w-full rounded-[14px] border border-linestrong bg-input pl-11 pr-4 text-[30px] font-extrabold text-ink placeholder:text-muted focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
               />
             </div>
           </div>
@@ -426,7 +426,7 @@ function AddExpenseForm({
                     onChange={(e) => setManualRate(e.target.value.replace(/[^0-9.]/g, ""))}
                     inputMode="decimal"
                     aria-label={`Rate from ${currency} to ${group.currency}`}
-                    className="h-11 w-32 rounded-[10px] border border-line bg-surface px-3 text-ink focus:border-ink focus:outline-none"
+                    className="h-11 w-32 rounded-[10px] border border-linestrong bg-input px-3 text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
                   />
                   <span>{group.currency}</span>
                   {manualRate && (
@@ -506,8 +506,8 @@ function AddExpenseForm({
                     aria-pressed={payerId === m.id}
                     className={`inline-flex h-11 items-center gap-2 rounded-full border py-1 pl-1 pr-4 font-medium transition ${
                       payerId === m.id
-                        ? "border-navy bg-navy text-white"
-                        : "border-line bg-surface text-ink"
+                        ? "border-ink bg-ink text-page"
+                        : "border-linestrong bg-surface text-ink hover:border-ink"
                     }`}
                   >
                     <Avatar member={m} size={32} />
@@ -521,10 +521,10 @@ function AddExpenseForm({
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-sm font-medium text-muted">Split among</p>
                 <span className="flex gap-3 text-sm font-medium">
-                  <button type="button" className="underline underline-offset-2" onClick={() => setParticipantIds(group.members.map((m) => m.id))}>
+                  <button type="button" className="inline-flex h-11 items-center px-1 font-semibold underline underline-offset-2" onClick={() => setParticipantIds(group.members.map((m) => m.id))}>
                     Select all
                   </button>
-                  <button type="button" className="underline underline-offset-2" onClick={() => setParticipantIds([])}>
+                  <button type="button" className="inline-flex h-11 items-center px-1 font-semibold underline underline-offset-2" onClick={() => setParticipantIds([])}>
                     None
                   </button>
                 </span>
@@ -544,11 +544,11 @@ function AddExpenseForm({
                             included ? prev.filter((id) => id !== m.id) : [...prev, m.id],
                           )
                         }
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] transition ${
-                          included ? "border-navy bg-navy text-white" : "border-line text-transparent"
-                        }`}
+                        className={`-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition`}
                       >
-                        <Check size={16} strokeWidth={2.5} />
+                        <span className={`flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] transition ${included ? "border-ink bg-ink text-page" : "border-linestrong text-transparent"}`}>
+                          <Check size={16} strokeWidth={2.5} />
+                        </span>
                       </button>
                       <Avatar member={m} size={34} />
                       <span className="min-w-0 flex-1">
@@ -570,7 +570,7 @@ function AddExpenseForm({
                             inputMode="decimal"
                             aria-label={`${m.name} ${method === "exact" ? "amount" : method === "percentage" ? "percent" : "shares"}`}
                             placeholder={method === "percentage" ? "0" : method === "exact" ? "0" : "1"}
-                            className="h-11 w-24 rounded-[10px] border border-line bg-surface px-3 text-right text-ink focus:border-ink focus:outline-none"
+                            className="h-11 w-24 rounded-[10px] border border-linestrong bg-input px-3 text-right text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-mango/60"
                           />
                           <span className="w-6 text-sm text-muted">
                             {method === "percentage" ? "%" : method === "shares" ? "×" : currency}
@@ -609,8 +609,8 @@ function AddExpenseForm({
                     type="button"
                     aria-pressed={method === m}
                     onClick={() => setMethod(m)}
-                    className={`h-10 rounded-[10px] text-sm font-semibold capitalize transition ${
-                      method === m ? "bg-surface text-ink shadow-sm" : "text-muted"
+                    className={`h-11 rounded-[10px] text-sm font-semibold capitalize transition ${
+                      method === m ? "bg-surface text-ink shadow-[var(--shadow-card)] ring-1 ring-line" : "text-muted hover:text-ink"
                     }`}
                   >
                     {m === "percentage" ? "Percent" : m}
