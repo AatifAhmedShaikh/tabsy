@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { contactKey, normalizePhone, parsePastedContacts, sortContacts, type SyncedContact } from "./contacts";
+import { contactKey, duplicateName, normalizePhone, parsePastedContacts, sortContacts, type SyncedContact } from "./contacts";
 
 describe("contactKey", () => {
   it("normalises case and whitespace", () => {
     expect(contactKey("  Priya   Sharma ")).toBe("priya sharma");
+  });
+});
+
+describe("duplicateName", () => {
+  it("catches normalised duplicates", () => {
+    expect(duplicateName(["Priya Sharma", "Kabir"], "  priya   sharma ")).toBe("Priya Sharma");
+    expect(duplicateName(["Kabir"], "KABIR")).toBe("Kabir");
+  });
+  it("allows surname-initial disambiguation and new names", () => {
+    expect(duplicateName(["Priya"], "Priya S")).toBeNull();
+    expect(duplicateName(["Priya"], "Meera")).toBeNull();
+    expect(duplicateName(["Priya"], "  ")).toBeNull();
   });
 });
 
