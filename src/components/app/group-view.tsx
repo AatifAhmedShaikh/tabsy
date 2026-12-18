@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -25,6 +25,7 @@ import {
   inputClass,
 } from "@/components/primitives";
 import { useTabsy, memberName } from "@/lib/store";
+import { haptic } from "@/lib/haptics";
 import { categoryEmoji, type Expense, type Group } from "@/lib/types";
 import { formatMoney } from "@/lib/money/format";
 import { suggestSettlements, pairwiseDebts } from "@/lib/money/balances";
@@ -89,6 +90,14 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
       .map((s) => ({ from: s.fromMemberId, to: s.toMemberId, amountMinor: s.amountMinor })),
   );
   const allSquare = [...balances.values()].every((v) => v === 0) && expenses.length > 0;
+
+  // ALL SQUARE celebration: buzz only on the transition into square
+  // (a settlement landing), not when opening an already-square group.
+  const wasSquare = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (wasSquare.current === false && allSquare) haptic("settle");
+    wasSquare.current = allSquare;
+  }, [allSquare]);
   const totalSpent = expenses.reduce((sum, e) => sum + e.amountMinor, 0);
 
   type LedgerEntry =
@@ -119,6 +128,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
     setDetail(null);
     const saved = await store.deleteExpense(expense.id);
     if (!saved) return; // store showed the error
+    haptic("error");
     toast("Expense deleted", {
       description: expense.description,
       duration: 8000,
@@ -222,7 +232,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
               role="tab"
               aria-selected={tab === t}
               aria-controls={`group-panel-${t}`}
-              onClick={() => setTab(t)}
+              onClick={() => { haptic("tap"); setTab(t); }}
               className={`-mb-px min-h-11 border-b-2 px-1 py-3.5 font-semibold capitalize transition ${
                 tab === t ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
@@ -303,8 +313,10 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                               <button
                                 onClick={async () => {
                                   const saved = await store.voidSettlement(s.id, "marked void from the group");
-                                  if (saved)
+                                  if (saved) {
+                                    haptic("error");
                                     toast("Settlement voided", { description: "Balances have been updated." });
+                                  }
                                 }}
                                 className="shrink-0 text-sm font-semibold text-owe"
                               >
@@ -557,6 +569,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 setMenuOpen(false);
                 const saved = await store.archiveGroup(group.id);
                 if (!saved) return;
+                haptic("toggle");
                 toast("Group archived", { description: "It stays viewable from your groups." });
                 onBack();
               },
@@ -603,6 +616,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 const member = await store.addPlaceholder(group.id, personName.trim());
                 setPersonName("");
                 setAddPersonOpen(false);
+                haptic("success");
                 toast.success(`${member.name} added`, {
                   description:
                     store.mode === "device"
@@ -610,6 +624,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                       : "Not on Tabsy yet. Nudge them with an invite link.",
                 });
               } catch (e) {
+                haptic("error");
                 toast.error("Could not add them", {
                   description: e instanceof Error ? e.message : "Check your connection and try again.",
                 });

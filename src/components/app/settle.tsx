@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { haptic } from "@/lib/haptics";
 import { Copy, Check, MessageCircle } from "lucide-react";
 import { Sheet, PrimaryButton, SecondaryButton, Avatar, Chip, inputClass } from "@/components/primitives";
 import { useTabsy, todayISO, memberName } from "@/lib/store";
@@ -135,6 +136,7 @@ function SettleForm({
         recordedByMemberId: you.id,
       });
       if (!saved) return; // store showed the error; keep the sheet open
+      haptic("success");
       toast.success("Settlement recorded", {
         description: `${memberName(group, fromId)} paid ${memberName(group, toId)} ${formatMoney(amountMinor, group.currency)}`,
       });
