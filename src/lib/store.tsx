@@ -30,12 +30,9 @@ import { createClient } from "./supabase/client";
 import { validateVpa } from "./upi";
 import {
   clearDeviceMode,
-  enterDeviceMode,
-  hasDeviceChoice,
   markDeviceGroupsImported,
   pendingDeviceGroups,
   readDeviceState,
-  writeDeviceState,
 } from "./device";
 import {
   cloudAddPlaceholder,
@@ -72,7 +69,7 @@ export function todayISO(): string {
   return local.toISOString().slice(0, 10);
 }
 
-export type StoreMode = "demo" | "device" | "cloud";
+export type StoreMode = "demo" | "cloud";
 
 interface Store {
   state: TabsyState;
@@ -80,18 +77,17 @@ interface Store {
   /** true once the initial session check finished (always true unconfigured) */
   authChecked: boolean;
   /**
-   * cloud = signed in, Supabase-backed. device = the user's own groups
-   * in this browser only (explicit choice, never uploaded). demo = seed
-   * data, landing page and unconfigured dev builds only.
+   * cloud = signed in, Supabase-backed (the only production mode).
+   * demo = seed data, landing page and unconfigured dev builds only.
+   * Device-only entry was removed; leftover device groups from before
+   * can still be imported after sign-in, never deleted silently.
    */
   mode: StoreMode;
-  /** Enter device-only mode (own empty start, this browser only). */
-  enterDevice: () => void;
-  /** Device groups not yet imported into the signed-in account. */
+  /** Leftover device groups not yet imported into the signed-in account. */
   pendingDeviceGroupCount: number;
   /** Copy pending device groups into the account. Cloud mode only. */
   importDevice: () => Promise<{ groups: number; failures: string[] }>;
-  /** Erase device-mode data and the choice flag from this browser. */
+  /** Erase leftover device-mode data from this browser. */
   deleteDeviceData: () => void;
   /** true when a Supabase project is configured (sign-in is possible) */
   cloudConfigured: boolean;
@@ -127,7 +123,7 @@ interface Store {
   archiveGroup: (groupId: string) => Promise<boolean>;
   updateGroup: (groupId: string, patch: Partial<Group>) => Promise<boolean>;
   updateProfile: (patch: Partial<Profile>) => void;
-  /** Save a member's UPI ID locally (device/demo only; cloud profiles own theirs). */
+  /** Save a member's UPI ID locally (dev demo only; cloud profiles own theirs). */
   updateMemberUpi: (groupId: string, memberId: string, upiId: string) => void;
   setLastGroup: (groupId: string) => void;
   resetDemo: () => void;
@@ -156,13 +152,11 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
   const [user, setUser] = useState<User | null>(null);
-  const [deviceChoice, setDeviceChoice] = useState(false);
   const [pendingDeviceGroupCount, setPendingDeviceGroupCount] = useState(0);
   const [sessionExpired, setSessionExpired] = useState(false);
   // Distinguishes "user tapped Log out / deleted account" from a session
   // that expired or was revoked underneath us.
   const intentionalSignOut = useRef(false);
-  const deviceChoiceRef = useRef(false);
   const [hydrated, setHydrated] = useState(false);
   const writeQueue = useRef<Promise<unknown>>(Promise.resolve());
   const supabaseRef = useRef<SupabaseClient | null>(null);
@@ -174,7 +168,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   const profileTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingProfile = useRef<Partial<Profile>>({});
 
-  const mode: StoreMode = user ? "cloud" : deviceChoice ? "device" : "demo";
+  const mode: StoreMode = user ? "cloud" : "demo";
   const modeRef = useRef(mode);
   useEffect(() => {
     modeRef.current = mode;
@@ -206,15 +200,13 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     return next;
   }, [user, getSupabase]);
 
-  // Device/demo hydration + auth session tracking.
+  // Dev-demo hydration + auth session tracking. Leftover device groups
+  // are only counted here (for the import banner after sign-in); they
+  // never become the app state again.
   useEffect(() => {
-    if (hasDeviceChoice()) {
-      deviceChoiceRef.current = true;
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setDeviceChoice(true);
-      setState(readDeviceState());
-      setPendingDeviceGroupCount(pendingDeviceGroups().length);
-    } else if (!isSupabaseConfigured) {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPendingDeviceGroupCount(pendingDeviceGroups().length);
+    if (!isSupabaseConfigured) {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -257,16 +249,10 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         }
         intentionalSignOut.current = false;
         // Signed out: account data is cleared immediately and never
-        // written to device storage. A prior device-mode choice brings
-        // back the user's own on-device groups; otherwise the app
-        // surface redirects to /login.
-        if (deviceChoiceRef.current) {
-          modeRef.current = "device";
-          setState(readDeviceState());
-        } else {
-          modeRef.current = "demo";
-          setState(emptyCloudState());
-        }
+        // written to local storage; the app surface redirects to
+        // /login. Leftover device groups stay stored for import.
+        modeRef.current = "demo";
+        setState(emptyCloudState());
         setPendingDeviceGroupCount(pendingDeviceGroups().length);
       }
     };
@@ -295,22 +281,17 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   }, [user?.id]);
 
   useEffect(() => {
-    // Persistence is strictly per-mode and never account-shaped: device
-    // mode writes only the device key, dev demo only the demo key, cloud
-    // writes nothing. State must never overwrite stored data before
-    // hydration has read it.
+    // Only the unconfigured dev demo persists state, under its own key.
+    // Cloud writes nothing locally; leftover device data is read-only
+    // until imported or explicitly deleted.
     if (!hydrated || user) return;
-    if (deviceChoice) {
-      writeDeviceState(state);
-      return;
-    }
     if (isSupabaseConfigured) return;
     try {
       localStorage.setItem(STORAGE_KEY, serializeState(state));
     } catch {
       // storage full or unavailable; the app keeps working in memory
     }
-  }, [state, hydrated, user, deviceChoice]);
+  }, [state, hydrated, user]);
 
   useEffect(() => {
     const theme = state.profile.theme;
@@ -417,15 +398,6 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
       ready,
       authChecked,
       mode,
-      enterDevice: () => {
-        if (userIdRef.current) return;
-        const deviceState = enterDeviceMode();
-        deviceChoiceRef.current = true;
-        modeRef.current = "device";
-        setDeviceChoice(true);
-        setState(deviceState);
-        setPendingDeviceGroupCount(pendingDeviceGroups().length);
-      },
       pendingDeviceGroupCount,
       importDevice: async () => {
         if (modeRef.current !== "cloud" || !user) return { groups: 0, failures: [] };
@@ -444,13 +416,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
       },
       deleteDeviceData: () => {
         clearDeviceMode();
-        deviceChoiceRef.current = false;
-        setDeviceChoice(false);
         setPendingDeviceGroupCount(0);
-        if (modeRef.current === "device") {
-          modeRef.current = "demo";
-          setState(emptyCloudState());
-        }
       },
       cloudConfigured: isSupabaseConfigured,
       userEmail: user?.email ?? null,
