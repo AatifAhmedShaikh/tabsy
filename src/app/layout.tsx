@@ -36,12 +36,25 @@ export const metadata: Metadata = {
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   appleWebApp: { capable: true, title: "Tabsy", statusBarStyle: "default" },
+  // Canonical + og:url point at the site root. Child routes inherit these
+  // unless they set their own alternates/openGraph.url — /join/[token] and
+  // /app are noindex, but /login, /privacy and /terms should override
+  // alternates.canonical with their own path.
+  alternates: { canonical: "/" },
   openGraph: {
     title: "Tabsy — Split the spend. Keep the friendship.",
     description:
       "Shared expenses for friend groups and flatmates. Add, split, settle over UPI.",
+    url: "/",
+    siteName: "Tabsy",
     type: "website",
     locale: "en_IN",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Tabsy — Split the spend. Keep the friendship.",
+    description:
+      "Shared expenses for friend groups and flatmates. Add, split, settle over UPI.",
   },
 };
 
