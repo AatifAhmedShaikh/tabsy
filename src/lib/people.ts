@@ -42,7 +42,10 @@ export function aggregatePeople(
     if (!you) continue;
     const groupExpenses = expenses.filter((e) => e.groupId === group.id && !e.deletedAt);
     const groupSettlements = settlements.filter(
-      (s) => s.groupId === group.id && !s.voidedAt,
+      (s) =>
+        s.groupId === group.id &&
+        !s.voidedAt &&
+        (s.status === undefined || s.status === "confirmed"),
     );
     const pairs = pairwiseDebts(
       groupExpenses.map((e) => ({ paidBy: e.paidByMemberId, splits: e.splits })),
