@@ -95,7 +95,7 @@ the migration.**
 
 ## Auth
 
-Google OAuth and email OTP via Supabase; no passwords. Server code verifies
+Email OTP via Supabase; no passwords. Google sign-in was removed. Server code verifies
 identity with `auth.getUser()`, never trusting the session cookie payload
 alone. `next` redirects are validated as relative paths only (no open
 redirects), and a pending invite is preserved across redirects. Public

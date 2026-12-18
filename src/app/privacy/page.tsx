@@ -29,7 +29,7 @@ export default function PrivacyPage() {
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Your controls</h2>
-          <p className="mt-2">You can export your group data as CSV from your profile at any time. Account deletion is not self-serve yet: email <a className="underline" href="mailto:aatifahmedsheikh@gmail.com">aatifahmedsheikh@gmail.com</a> from your account email and your profile will be deleted. Expense records remain in your groups so balances stay correct, shown under &ldquo;Deleted user&rdquo;.</p>
+          <p className="mt-2">You can export your group data as CSV from your profile at any time. You can delete your account yourself from the You tab: your profile (name, email, UPI ID), sign-in credentials and invite links you created are permanently deleted. Expense and settlement records you took part in remain in their groups under &ldquo;Deleted user&rdquo; so everyone else&rsquo;s balances stay correct; they no longer identify you. Groups stored only on your device are separate and have their own delete option on the device.</p>
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Grievances and contact</h2>

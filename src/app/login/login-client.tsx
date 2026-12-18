@@ -18,30 +18,59 @@ import { enterDeviceMode } from "@/lib/device";
 export function LoginClient({
   nextPath,
   authFailed,
+  accountDeleted = false,
+  sessionExpired = false,
 }: {
   nextPath: string;
   authFailed: boolean;
+  accountDeleted?: boolean;
+  sessionExpired?: boolean;
 }) {
   const router = useRouter();
   const [checking, setChecking] = useState(isSupabaseConfigured);
+  // Persistent login: a returning signed-in user gets "Continue as …"
+  // instead of the sign-in form. They stay signed in on this device
+  // until they log out (You tab).
+  const [signedInAs, setSignedInAs] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelled = false;
     const supabase = createClient();
+    const showSession = async (userId: string, email: string | undefined) => {
+      const { data } = await supabase
+        .from("profiles")
+        .select("display_name")
+        .eq("id", userId)
+        .maybeSingle();
+      if (cancelled) return;
+      setSignedInAs(data?.display_name?.trim() || email || "your account");
+      setChecking(false);
+    };
     supabase.auth.getSession().then(({ data }) => {
       if (cancelled) return;
-      if (data.session) router.replace(nextPath);
+      if (data.session) void showSession(data.session.user.id, data.session.user.email);
       else setChecking(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_e, session) => {
-      if (session) router.replace(nextPath);
+      if (session) void showSession(session.user.id, session.user.email);
+      else if (!cancelled) {
+        setSignedInAs(null);
+        setChecking(false);
+      }
     });
     return () => {
       cancelled = true;
       listener.subscription.unsubscribe();
     };
   }, [nextPath, router]);
+
+  const useDifferentAccount = async () => {
+    setChecking(true);
+    await createClient().auth.signOut().catch(() => undefined);
+    setSignedInAs(null);
+    setChecking(false);
+  };
 
   return (
     <main className="relative mx-auto flex min-h-dvh w-full max-w-[1120px] flex-col overflow-hidden px-5 py-8 sm:px-8">
@@ -70,10 +99,23 @@ export function LoginClient({
         Sign in to Tabsy
       </h1>
       <p className="mt-3 max-w-[44ch] leading-relaxed text-muted">
-        Your groups, balances and settle-ups, synced across phones. Google
-        or email — no password to remember.
+        Your groups, balances and settle-ups, synced across phones. Email
+        sign-in — no password to remember.
       </p>
 
+      {accountDeleted && (
+        <p role="status" className="mt-6 rounded-[12px] bg-owed/10 px-4 py-3 font-medium text-owed">
+          Your account has been deleted. Your name and profile are gone;
+          past expenses stay in their groups under &ldquo;Deleted
+          user&rdquo; so balances remain correct.
+        </p>
+      )}
+      {sessionExpired && !signedInAs && (
+        <p role="alert" className="mt-6 rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">
+          Your session expired, so you were signed out. Sign in again to
+          pick up where you left off — nothing was lost.
+        </p>
+      )}
       {authFailed && (
         <p role="alert" className="mt-6 rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">
           That sign-in link did not work — it may have expired. Request a
@@ -86,8 +128,33 @@ export function LoginClient({
           <p className="rounded-[16px] bg-surface px-5 py-6 text-muted" aria-busy="true">
             Checking if you are already signed in…
           </p>
+        ) : signedInAs ? (
+          <div>
+            <button
+              type="button"
+              onClick={() => router.replace(nextPath)}
+              className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-mango px-5 font-semibold text-navy transition active:translate-y-px"
+            >
+              Continue as {signedInAs}
+            </button>
+            <p className="mt-2.5 text-center text-sm leading-relaxed text-muted">
+              You stay signed in on this device until you log out.
+            </p>
+            <button
+              type="button"
+              onClick={useDifferentAccount}
+              className="mt-2 flex h-11 w-full items-center justify-center font-semibold text-muted"
+            >
+              Use a different account
+            </button>
+          </div>
         ) : (
-          <AuthForm nextPath={nextPath} onSignedIn={() => router.replace(nextPath)} />
+          <>
+            <AuthForm nextPath={nextPath} onSignedIn={() => router.replace(nextPath)} />
+            <p className="mt-3 text-center text-sm text-muted">
+              You stay signed in on this device until you log out.
+            </p>
+          </>
         )}
       </div>
 

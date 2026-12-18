@@ -5,6 +5,7 @@ import { Reveal } from "@/components/landing/motion";
 import { ExpenseTicker } from "@/components/landing/ticker";
 import { CurrencyWidget, SettleWidget, SplitWidget } from "@/components/landing/widgets";
 import { StickyCta } from "@/components/landing/sticky-cta";
+import { SessionCta } from "@/components/landing/session-cta";
 
 const PROBLEMS = [
   {
@@ -68,12 +69,7 @@ export default function LandingPage() {
           >
             Try the demo
           </a>
-          <Link
-            href="/login"
-            className="inline-flex h-11 items-center rounded-full px-4 font-medium text-ink"
-          >
-            Sign in
-          </Link>
+          <SessionCta />
           <Link
             href="/login?next=/app%3Fnew%3D1"
             className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy transition active:translate-y-px"
@@ -120,8 +116,8 @@ export default function LandingPage() {
               </a>
             </div>
             <p className="mt-4 text-sm text-muted">
-              Free for friend groups. Sign in with Google or email — no
-              password. Works in the browser, installs to your home screen.
+              Free for friend groups. Sign in with email, or use it on this
+              device with no account — no password. Works in the browser, installs to your home screen.
             </p>
             <p className="mt-6 text-sm font-medium text-muted">
               The phone is live — tap a preset and watch the balances move.

@@ -33,16 +33,9 @@ data need the real project.
      `http://localhost:3000` until then).
    - Redirect URLs: production domain, the Vercel preview wildcard
      (`https://*-<your-team>.vercel.app/**`), and `http://localhost:3000`.
-3. **Google provider:** Authentication → Providers → Google → enable. You
-   need a Google Cloud OAuth client:
-   - Google Cloud Console → APIs & Services → Credentials → Create OAuth
-     client ID (Web application).
-   - Authorised redirect URI: the Supabase project's callback,
-     `https://<project-ref>.supabase.co/auth/v1/callback`.
-   - Configure the OAuth consent screen (app name "Tabsy", support email,
-     logo). Until Google verifies the app, only test users you add can sign
-     in — add your own accounts.
-   - Paste the client ID and secret into Supabase.
+3. **Google sign-in was removed** (email + device-only entry only), so
+   there is no OAuth client to configure. Leave the Google provider
+   disabled in Supabase.
 4. **Email OTP template:** Authentication → Email Templates → "Magic Link"
    (and "Confirm signup" if present). The email must contain the 6-digit
    code, i.e. include `{{ .Token }}` in the body, not only the link. Tabsy
@@ -95,18 +88,17 @@ which is exactly the moment Tabsy is supposed to work.
   commercial use, before launch; a keyed provider is the fallback
   (DECISIONS.md, ADR-003).
 - **Legal drafts** (privacy, terms, grievance/contact) need review for
-  India's DPDP Act and Google OAuth verification before public signups open.
+  India's DPDP Act before public signups open.
 
 ## 6. Smoke test on the deployed URL
 
 Run through this on a real phone, not only a desktop browser:
 
 - [ ] Landing page loads fast; the demo group updates balances as you tap.
-- [ ] Sign in with Google; sign out; sign in with email OTP (code arrives,
-      auto-submits on the sixth digit).
-- [ ] Open an invite link from inside WhatsApp. If Google sign-in is blocked
-      in the in-app browser, email OTP is offered first with "Open in
-      Chrome/Safari" help.
+- [ ] Sign in with email OTP (code arrives); sign out; continue on this
+      device and confirm groups stay local.
+- [ ] Open an invite link from inside WhatsApp; email sign-in completes
+      and returns to the invite.
 - [ ] Create a group, share the invite to WhatsApp, check the preview card
       (group name, emoji, inviter) renders.
 - [ ] Join from a second account; claim a placeholder; history is intact.
