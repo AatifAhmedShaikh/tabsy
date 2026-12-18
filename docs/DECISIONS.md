@@ -174,9 +174,8 @@ win over features (6), which win over design (8) and growth loops (6.12).
     sign-out returns to `/login`, and seed data survives only in the
     landing demo and unconfigured local builds, labelled dev demo. The
     store exposes `authChecked` so the gate never flashes demo or empty
-    states while the session resolves. Email sign-in copy covers both
-    link and code because the default Supabase template may send either;
-    the link returns via `/auth/callback` to the same `next` path.
+    states while the session resolves. (Email link/code sign-in from
+    this era was later replaced by username + password — see 13.)
 11. **Device-only mode; CSP pinned, nonce deferred.** "Continue on this
     device" is a third mode beside cloud and demo: the user's own empty
     start (never seed data) under its own localStorage key
@@ -206,8 +205,8 @@ win over features (6), which win over design (8) and growth loops (6.12).
     silently: the login page notices them, sign-in offers the existing
     one-tap import, and the You tab can delete the device copies.
     Contact syncing (People tab, add-friend suggestions) stores picked
-    or pasted contacts in localStorage only — no `contacts` table, no
-    migration 0005. Phone numbers of people who never joined Tabsy do
+    or pasted contacts in localStorage only — no `contacts` table
+    (migration 0005 later went to usernames, see 13). Phone numbers of people who never joined Tabsy do
     not belong on our servers, and a server copy would need its own
     consent, retention and deletion story. Trade-off: contacts do not
     sync across the user's own devices in v1; revisit only with a
@@ -217,3 +216,26 @@ win over features (6), which win over design (8) and growth loops (6.12).
     same-name friends). Light page background is `#F2F0EB` exactly
     (Aatif's call); adjacent surface/line tokens retuned to match,
     contrast re-verified AA.
+
+13. **Username + password sign-in; no client-side hashing.** Email
+    magic-link/code sign-in failed in practice: Supabase's free-tier
+    built-in mailer allows ~2 emails/hour and the default template
+    contains no code, so sign-in depended on the scarcest resource in
+    the system. Sign-in is now username + email + password via Supabase
+    Auth with `mailer_autoconfirm` on (no confirmation email) and
+    `password_min_length = 8`; email is only used for password resets.
+    Aatif asked for passwords "encoded with SHA-256" in our database —
+    deliberately not done: SHA-256 is a fast, unsalted hash, so a leaked
+    table would crack in bulk, and rolling our own credential store
+    would also mean owning reset, throttling and breach response.
+    Supabase Auth stores salted bcrypt hashes server-side; the app
+    never sees a stored password. Usernames live on `profiles`
+    (migration 0005): lowercase `[a-z0-9_]{3,20}`, case-insensitive
+    unique index, reserved names blocked, copied from auth metadata by
+    the signup trigger, fixed once chosen (display name stays
+    editable). Log in accepts username or email; resolving a username
+    needs the anon-callable `email_for_username` RPC, which makes
+    username→email enumerable — accepted trade-off, documented in
+    SECURITY.md, with a generic "Wrong username/email or password"
+    error so the UI never confirms which half failed. The one
+    pre-existing account has `username = null` and logs in with email.

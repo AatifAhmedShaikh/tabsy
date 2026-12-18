@@ -37,15 +37,17 @@ you paid, and you confirm.
 - **Installable.** Tabsy is a PWA. Add it to your home screen and long-press
   for "Add expense".
 
-Sign-in is an email link/code. No passwords. Sync your contacts once
-and adding friends to a group is one tap.
+Sign-in is username + email + password (Supabase Auth; passwords are
+bcrypt-hashed server-side, never stored by the app). No email codes.
+Sync your contacts once and adding friends to a group is one tap.
 
 ## Status
 
 The product is four pages. `/` explains what Tabsy is, the problem it
 solves and how to use it, with a live interactive demo (made-up data,
-nothing saved). `/login` is the dedicated sign-in page — email link/code,
-no password. `/app` is the real app only (Home, Activity, +, People,
+nothing saved). `/login` is the dedicated sign-in page — log in with
+username or email plus password, or create an account with a username;
+no email codes. `/app` is the real app only (Home, Activity, +, People,
 You): signed out it
 redirects to `/login`, signed in every read is RLS-scoped to your
 memberships and every write goes through the Postgres RPCs in
@@ -58,7 +60,7 @@ no Supabase keys (clearly labelled dev demo); it is never uploaded.
 
 - [Next.js](https://nextjs.org) (App Router) + TypeScript, Tailwind CSS,
   Lucide icons, Bricolage Grotesque + Figtree
-- [Supabase](https://supabase.com) — Auth (email OTP),
+- [Supabase](https://supabase.com) — Auth (username + password),
   Postgres, Row Level Security
 - Zod for validation, Vitest + fast-check for tests, Playwright for E2E
 - Deployed on Vercel (functions in `bom1`), database in Supabase `eu-west-1` (Ireland)

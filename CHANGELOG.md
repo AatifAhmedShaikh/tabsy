@@ -7,6 +7,24 @@ release ships.
 
 ## [Unreleased]
 
+### Changed
+
+- Sign-in is now username + email + password (migration
+  `0005_username.sql`: `profiles.username`, case-insensitive unique,
+  signup trigger copies it from auth metadata, `username_available` /
+  `email_for_username` RPCs for the pre-login form). Log in accepts
+  username or email; every credential failure shows one generic error.
+  Forgot-password reset link lands on a set-new-password form. You tab
+  shows `@username` (fixed for now; display name still editable).
+  Passwords are handled by Supabase Auth (salted bcrypt server-side);
+  the app never stores or hashes a password.
+
+### Removed
+
+- Email magic-link / 6-digit-code sign-in. The free-tier mailer's
+  ~2-emails/hour limit and code-less default template made it fail in
+  practice; email is now only used for password resets.
+
 ### Added
 
 - People tab (bottom nav is now Home, Activity, +, People, You):

@@ -199,11 +199,16 @@ deterministic for the same input.
 
 ## Auth
 
-Supabase Auth: email OTP, no passwords. (Google sign-in was removed;
-device-only mode needs no account.) The OTP template
-includes the 6-digit token, and email OTP works in in-app browsers. `next` redirects are relative paths only; pending invites
-survive redirects. Public signups stay disabled until Phase A's RPC and RLS
-tests pass.
+Supabase Auth: username + email + password (Google sign-in and email
+magic-link/code sign-in were removed; the free-tier mailer limit made
+codes unreliable). `mailer_autoconfirm` is on, so signUp returns a
+session with no confirmation email; passwords are bcrypt-hashed by
+Supabase Auth, never stored or hashed by the app. Usernames live on
+`profiles` (migration 0005), claimed by the signup trigger from auth
+metadata; the pre-login form uses the anon-callable
+`username_available` / `email_for_username` RPCs (enumeration trade-off
+in SECURITY.md). Password reset is the only auth email. `next`
+redirects are relative paths only; pending invites survive redirects.
 
 ## Security posture
 
