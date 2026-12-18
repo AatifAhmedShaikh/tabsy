@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { haptic } from "./haptics";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type {
   ActivityItem,
@@ -286,7 +287,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) return;
     refresh().catch((error: unknown) => {
-      toast.error("Could not load your groups", {
+      haptic("error"); toast.error("Could not load your groups", {
         description: error instanceof Error ? error.message : "Check your connection and reopen Tabsy.",
       });
     });
@@ -357,7 +358,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           // snapshot that could clobber a later optimistic write.
           const resynced = await refresh().catch(() => null);
           if (!resynced && userIdRef.current === ownerId) setState(snapshot);
-          toast.error(failureTitle, {
+          haptic("error"); toast.error(failureTitle, {
             description:
               error instanceof Error
                 ? error.message
@@ -759,7 +760,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
           if (toSend.upiId && !validateVpa(toSend.upiId)) delete toSend.upiId;
           if (Object.keys(toSend).length === 0) return;
           void cloudUpdateProfile(getSupabase(), toSend).catch((error: unknown) => {
-            toast.error("Profile not saved", {
+            haptic("error"); toast.error("Profile not saved", {
               description: error instanceof Error ? error.message : "Check your connection and try again.",
             });
           });
