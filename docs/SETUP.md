@@ -24,30 +24,35 @@ data need the real project.
 
 ## 2. Supabase Auth
 
-1. **Keep public signups off** for now: Authentication → Providers → Email →
-   "Allow new users to sign up" disabled. It stays off until the RPC/RLS
-   tests pass and the Launch Readiness Report is clean. Create test accounts
-   from the dashboard in the meantime.
+1. **Username + password sign-in.** Authentication → Providers → Email:
+   "Allow new users to sign up" **enabled**, "Confirm email" **disabled**
+   (`mailer_autoconfirm = true` — signUp must return a session
+   immediately, no confirmation email), minimum password length **8**
+   (`password_min_length = 8`). Apply migration
+   `supabase/migrations/0005_username.sql` before deploying the client:
+   the signup form calls `username_available` and fails closed without
+   it. Passwords are stored by Supabase Auth as salted bcrypt hashes;
+   the app never stores or hashes a password (no client-side SHA-256 —
+   see DECISIONS.md #13).
 2. Authentication → URL Configuration:
    - Site URL: the production domain (set it once step 4 gives you one;
      `http://localhost:3000` until then).
    - Redirect URLs: production domain, the Vercel preview wildcard
      (`https://*-<your-team>.vercel.app/**`), and `http://localhost:3000`.
-3. **Google sign-in was removed** (email + device-only entry only), so
-   there is no OAuth client to configure. Leave the Google provider
-   disabled in Supabase.
-4. **Email OTP template:** Authentication → Email Templates → "Magic Link"
-   (and "Confirm signup" if present). The email must contain the 6-digit
-   code, i.e. include `{{ .Token }}` in the body, not only the link. Tabsy
-   has no passwords and no email-link round-trip; the code is typed in-app.
-   Suggested subject: "Your Tabsy code". Keep the body short and put the code
-   near the top.
+3. **Google sign-in was removed**, so there is no OAuth client to
+   configure. Leave the Google provider disabled in Supabase.
+4. **Password-reset email template:** Authentication → Email Templates →
+   "Reset Password". This is the only auth email Tabsy sends now (no
+   magic links, no codes). The link returns through `/auth/callback` to
+   `/login?setpassword=1`. Suggested subject: "Reset your Tabsy
+   password". Keep the body short and put the link near the top.
 
 ## 3. Custom SMTP — do not skip this
 
 Supabase's built-in email sender has a very low hourly limit (a handful of
-emails). OTP login will break as soon as a few friends sign up together,
-which is exactly the moment Tabsy is supposed to work.
+emails — about 2/hour). Sign-in no longer depends on email, but
+password resets do, and a locked-out user who cannot get a reset link
+is stuck. Custom SMTP is still required before sharing widely.
 
 1. Pick a sender (Resend is the planned Phase B provider and works here too;
    any SMTP provider is fine).
@@ -55,7 +60,7 @@ which is exactly the moment Tabsy is supposed to work.
    records the provider gives you, and wait for verification.
 3. Supabase → Project Settings → Auth → SMTP Settings: enter host, port,
    username, password and the from-address on your verified domain.
-4. Send yourself a test OTP and check it lands in the inbox, not spam.
+4. Send yourself a test password-reset email and check it lands in the inbox, not spam.
 
 ## 4. Vercel
 
@@ -95,9 +100,12 @@ which is exactly the moment Tabsy is supposed to work.
 Run through this on a real phone, not only a desktop browser:
 
 - [ ] Landing page loads fast; the demo group updates balances as you tap.
-- [ ] Sign in with email OTP (code arrives); sign out; continue on this
-      device and confirm groups stay local.
-- [ ] Open an invite link from inside WhatsApp; email sign-in completes
+- [ ] Create an account (username + email + password) and land in the
+      app with no email step; log out; log back in with the username,
+      then again with the email; wrong password shows the generic error.
+- [ ] Forgot password: reset link arrives, set a new password, log in
+      with it.
+- [ ] Open an invite link from inside WhatsApp; sign-in completes
       and returns to the invite.
 - [ ] Create a group, share the invite to WhatsApp, check the preview card
       (group name, emoji, inviter) renders.
@@ -111,4 +119,4 @@ Run through this on a real phone, not only a desktop browser:
       instructions), long-press the icon, "Add expense" shortcut works.
 - [ ] Dark mode, 360px width, keyboard open over the add-expense sheet:
       nothing is hidden or overlapping.
-- [ ] Only then: enable public signups in Supabase (step 2.1).
+- [ ] Confirm auth config still matches step 2.1 (signups on, confirm-email off, min password 8).

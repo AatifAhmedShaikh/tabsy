@@ -95,12 +95,34 @@ the migration.**
 
 ## Auth
 
-Email OTP via Supabase; no passwords. Google sign-in was removed. Server code verifies
-identity with `auth.getUser()`, never trusting the session cookie payload
-alone. `next` redirects are validated as relative paths only (no open
-redirects), and a pending invite is preserved across redirects. Public
-signups stay disabled ("Allow new users to sign up" off in Supabase) until
-Phase A's RPC and RLS tests pass; test with dashboard-created accounts.
+Username + email + password via Supabase Auth (Google sign-in and email
+magic-link/code sign-in were both removed; the free-tier mailer's
+~2-emails/hour limit made codes fail in practice). Passwords are stored
+only by Supabase Auth as salted bcrypt hashes. The app never stores a
+password and never hashes one client-side — an unsalted fast hash such
+as SHA-256 would be brute-forced in bulk if the table leaked, which is
+why credential storage stays with the auth provider. Email confirmation
+is off (`mailer_autoconfirm`), minimum password length 8; email is used
+only for password resets, which are rate-limited by the mailer.
+
+Usernames (`profiles.username`, migration 0005) are public login
+handles: lowercase `[a-z0-9_]{3,20}`, case-insensitive unique index,
+reserved names blocked, set once at signup by the `handle_new_user`
+trigger from auth metadata, not editable via `update_profile` (direct
+table writes are revoked). Log in accepts username or email, so
+`email_for_username` and `username_available` are anon-callable RPCs.
+**Enumeration trade-off, accepted:** anyone can test whether a username
+exists and learn the email behind it. Usernames are public by design
+(shown to groupmates), the UI returns one generic "Wrong
+username/email or password" error, and Supabase Auth throttles password
+attempts; the email mapping is the residual exposure. If abuse appears,
+move username resolution behind an Edge Function that attempts the
+sign-in server-side and returns only a session, never the email.
+
+Server code verifies identity with `auth.getUser()`, never trusting the
+session cookie payload alone. `next` redirects are validated as
+relative paths only (no open redirects), and a pending invite is
+preserved across redirects.
 
 ## Input handling
 
@@ -126,7 +148,7 @@ runs in CI. App routes and `/join/*` are `noindex`.
 
 ## Data minimisation, export, deletion
 
-Tabsy collects name and email only. Placeholder members hold a name only.
+Tabsy collects name, username and email only. Passwords are held by Supabase Auth (bcrypt), never by the app. Placeholder members hold a name only.
 Analytics events carry no names, emails, amounts or free text. Users can
 export their group data as CSV. Account deletion warns about outstanding
 balances, then anonymises: profile deleted, member rows become

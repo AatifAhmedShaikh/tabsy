@@ -31,7 +31,7 @@ opens. No streaks, no leaderboards, no shaming slow payers.
 
 | Journey | Target |
 |---|---|
-| Landing → signed in (email code) | No password; code typed in-app |
+| Landing → signed in (username + password) | No email round-trip; account created in one form |
 | Signed in → group created and share sheet open | ≤ 2 screens, group name is the only required field |
 | Invite link tapped → in the group (already signed in) | 1 tap |
 | Invite link tapped → in the group (new user) | ≤ 3 taps after sign-in method chosen |
@@ -44,16 +44,18 @@ Playwright tests count the steps for the first three journeys.
 
 ## Auth and onboarding
 
-- **Email link/code sign-in only.** No passwords, no device-only entry.
-  Google sign-in was removed. The OTP email shows a 6-digit
-  code entered in-app, with `autocomplete="one-time-code"`, numeric keypad,
-  auto-submit on the sixth digit, a resend cooldown, a "check spam" hint,
-  and "use a different email".
-- **In-app browsers.** Email OTP works in embedded webviews (Instagram,
-  Facebook, WhatsApp); no OAuth redirect is involved.
+- **Username + email + password sign-in.** No device-only entry, no
+  email codes. Google sign-in was removed. Create account asks for a
+  username (3-20 lowercase letters/numbers/underscores, checked for
+  availability), email and password (min 8, show/hide toggle); log in
+  accepts username or email. One generic credential error. Forgot
+  password emails a reset link (rate-limited sender, copy says so).
+- **In-app browsers.** Password sign-in works in embedded webviews
+  (Instagram, Facebook, WhatsApp); no OAuth or email redirect is
+  involved.
 - `next` redirects are validated as relative paths only. A pending invite
   survives any redirect.
-- Display name is prefilled from the email prefix. The device
+- Display name defaults to the username. The device
   timezone is captured once. No required photo, phone, college or
   questionnaire.
 - First run, no groups: one screen — group name (+ optional emoji) → create
@@ -304,7 +306,7 @@ starting a household group.
 
 ## Not in Phase A
 
-Passwords; forced profile fields; push-permission prompts; per-currency
+Forced profile fields; push-permission prompts; per-currency
 unconverted debts; changing a group's currency after the first expense;
 re-pricing old expenses at new rates; admin role beyond owner; realtime
 subscriptions (refetch on focus/visibility instead); charts; recurring

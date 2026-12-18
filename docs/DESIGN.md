@@ -285,9 +285,10 @@ and never claims a payment succeeded.
   pays whom" update using the real money module. Client-side only, nothing
   stored. One primary button: "Start a group". Below the fold, plain rows of
   true statements, no icons, no cards.
-- **Sign-in:** a dedicated page. Email link/code only — no password, no
-  device-only entry. Leftover device groups from before are noticed here
-  and imported after sign-in, never deleted silently.
+- **Sign-in:** a dedicated page with a Log in / Create account toggle.
+  Username + password, no email codes, no device-only entry. Leftover
+  device groups from before are noticed here and imported after
+  sign-in, never deleted silently.
 - **People:** everyone across your groups with per-currency totals vs
   you; synced contacts below, stored on the device only.
 - **Balances:** each member's net as plain rows with avatar, name and words.
