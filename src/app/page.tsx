@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { Logo } from "@/components/primitives";
 import { LandingDemo } from "@/components/landing-demo";
-import { TAGLINE } from "@/lib/types";
+import { Reveal } from "@/components/landing/motion";
+import { ExpenseTicker } from "@/components/landing/ticker";
+import { CurrencyWidget, SettleWidget, SplitWidget } from "@/components/landing/widgets";
+import { StickyCta } from "@/components/landing/sticky-cta";
 
 const PROBLEMS = [
   {
@@ -25,7 +28,7 @@ const PROBLEMS = [
 const STEPS = [
   {
     title: "Start a group, add friends by name",
-    body: "Name it Flat 402 or Goa Trip, pick a colour, add people by name — they do not need the app yet. Share the invite link on WhatsApp whenever they are ready; their history is already there.",
+    body: "Name it Flat 402 or Goa Trip, pick a colour, add people by name — they do not need the app yet. Share the invite link on WhatsApp whenever they are ready to join the group.",
   },
   {
     title: "Add expenses as they happen",
@@ -44,7 +47,7 @@ const STEPS = [
 const FACTS = [
   {
     title: "Friends can be added by name, before they join",
-    body: "Add Sana to the Goa group today and record what she owes. When she opens the invite link, her history is already there waiting for her.",
+    body: "Add Sana to the Goa group today and record what she owes. When she is ready, send her the invite link and she joins the group.",
   },
   {
     title: "Tabsy records payments. It never holds money",
@@ -81,36 +84,69 @@ export default function LandingPage() {
 
       <main>
         {/* What Tabsy is */}
-        <section className="pb-16 pt-6 sm:pt-12">
-          <h1 className="max-w-[14ch] font-display text-[44px] font-extrabold leading-[1.04] tracking-tight sm:text-[64px]">
-            {TAGLINE}
-          </h1>
-          <p className="mt-5 max-w-[52ch] text-[19px] leading-relaxed text-muted">
-            Tabsy is a shared-expense app for flatmates, trips and dinners in
-            India. Add an expense in seconds, see exactly who owes whom, and
-            settle over UPI — without the awkward follow-up message.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link
-              href="/login?next=/app%3Fnew%3D1"
-              className="inline-flex h-[52px] items-center rounded-[14px] bg-mango px-7 text-base font-semibold text-navy transition active:translate-y-px"
-            >
-              Start a group
-            </Link>
-            <a
-              href="#demo"
-              className="inline-flex h-[52px] items-center rounded-[14px] border-[1.5px] border-ink px-7 text-base font-semibold text-ink transition active:translate-y-px"
-            >
-              Try the demo
-            </a>
+        <section className="grid items-center gap-12 pb-14 pt-6 sm:pt-10 lg:grid-cols-[1fr_430px] lg:gap-16">
+          <div>
+            <h1 className="max-w-[13ch] font-display text-[46px] font-extrabold leading-[1.02] tracking-tight sm:text-[68px]">
+              Split the spend.{" "}
+              <span className="relative inline-block">
+                Keep the friendship.
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 bottom-1 -z-10 h-[0.32em] rounded-full"
+                  style={{ background: "#FFB400" }}
+                />
+              </span>
+            </h1>
+            <p className="mt-5 max-w-[52ch] text-[19px] leading-relaxed text-muted">
+              Tabsy is a shared-expense app for flatmates, trips and dinners in
+              India. Add an expense in seconds, see exactly who owes whom, and
+              settle over UPI — without the awkward follow-up message.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link
+                href="/login?next=/app%3Fnew%3D1"
+                className="inline-flex h-[52px] items-center rounded-[14px] bg-mango px-7 text-base font-semibold text-navy transition active:translate-y-px"
+              >
+                Start a group
+              </Link>
+              <a
+                href="#demo"
+                className="inline-flex h-[52px] items-center rounded-[14px] border-[1.5px] border-ink px-7 text-base font-semibold text-ink transition active:translate-y-px"
+              >
+                Play with the widgets
+              </a>
+            </div>
+            <p className="mt-4 text-sm text-muted">
+              Free for friend groups. Sign in with Google or email — no
+              password. Works in the browser, installs to your home screen.
+            </p>
+            <p className="mt-6 text-sm font-medium text-muted">
+              The phone is live — tap a preset and watch the balances move.
+            </p>
           </div>
-          <p className="mt-4 text-sm text-muted">
-            Free for friend groups. Sign in with Google or email — no
-            password. Works in the browser, installs to your home screen.
-          </p>
+          <div className="relative mx-auto w-full max-w-[430px]">
+            <div
+              aria-hidden="true"
+              className="absolute -right-4 -top-4 h-28 w-28 rounded-[28px] sm:-right-7 sm:-top-7"
+              style={{ background: "#FFB400" }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute -bottom-5 -left-4 h-24 w-24 rounded-full sm:-left-7"
+              style={{ background: "#FF7A9E" }}
+            />
+            <div className="relative rounded-[38px] border-[3px] border-navy bg-navy p-2 shadow-[0_32px_64px_-24px_rgba(20,33,61,0.45)]">
+              <div className="overflow-hidden rounded-[30px]">
+                <LandingDemo />
+              </div>
+            </div>
+          </div>
         </section>
 
+        <ExpenseTicker />
+
         {/* What we are solving */}
+        <Reveal>
         <section className="border-t border-line py-12">
           <h2 className="font-display text-[28px] font-bold tracking-tight">
             The problem is not the money. It is the awkwardness.
@@ -133,7 +169,10 @@ export default function LandingPage() {
           </div>
         </section>
 
+        </Reveal>
+
         {/* How to use it */}
+        <Reveal>
         <section className="border-t border-line py-12">
           <h2 className="font-display text-[28px] font-bold tracking-tight">
             How Tabsy works
@@ -165,32 +204,43 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Live demo */}
+        </Reveal>
+
+        {/* Live demo widgets */}
         <section id="demo" className="scroll-mt-6 border-t border-line py-12">
-          <div className="grid items-start gap-10 lg:grid-cols-[1fr_460px] lg:gap-16">
-            <div className="pt-2 lg:pt-10">
-              <h2 className="font-display text-[28px] font-bold tracking-tight">
-                Try it right here
-              </h2>
-              <p className="mt-3 max-w-[48ch] leading-relaxed text-muted">
-                This is a live demo with made-up flatmates — add the cab, the
-                groceries or the pizza and watch the balances and the
-                settle-up plan move. Nothing here is saved, and no account is
-                needed.
-              </p>
-              <p className="mt-3 max-w-[48ch] leading-relaxed text-muted">
-                The real app keeps your groups synced across phones, invites
-                friends by link, and settles over UPI.
-              </p>
-              <Link
-                href="/login"
-                className="mt-6 inline-flex h-[52px] items-center rounded-[14px] bg-mango px-7 text-base font-semibold text-navy transition active:translate-y-px"
-              >
-                Sign in to start yours
-              </Link>
-            </div>
-            <LandingDemo />
+          <Reveal>
+            <h2 className="font-display text-[28px] font-bold tracking-tight">
+              Try it right here
+            </h2>
+            <p className="mt-3 max-w-[62ch] leading-relaxed text-muted">
+              Three pieces of the real product, running on the same money
+              maths as the app. Made-up people, made-up amounts — nothing
+              here is saved, and no account is needed.
+            </p>
+          </Reveal>
+          <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <Reveal delay={0} className="h-full">
+              <SplitWidget />
+            </Reveal>
+            <Reveal delay={90} className="h-full">
+              <CurrencyWidget />
+            </Reveal>
+            <Reveal delay={180} className="h-full md:col-span-2 xl:col-span-1">
+              <SettleWidget />
+            </Reveal>
           </div>
+          <Reveal>
+            <p className="mt-8 max-w-[62ch] leading-relaxed text-muted">
+              The real app keeps your groups synced across phones, invites
+              friends by link, and settles over UPI.
+            </p>
+            <Link
+              href="/login"
+              className="mt-5 inline-flex h-[52px] items-center rounded-[14px] bg-mango px-7 text-base font-semibold text-navy transition active:translate-y-px"
+            >
+              Sign in to start yours
+            </Link>
+          </Reveal>
         </section>
 
         <section className="pb-20 pt-4">
@@ -218,10 +268,11 @@ export default function LandingPage() {
           <Link href="/login" className="hover:text-ink">Sign in</Link>
           <Link href="/privacy" className="hover:text-ink">Privacy</Link>
           <Link href="/terms" className="hover:text-ink">Terms</Link>
-          <a href="mailto:hello@tabsy.app" className="hover:text-ink">Contact</a>
+          <a href="mailto:aatifahmedsheikh@gmail.com" className="hover:text-ink">Contact</a>
         </nav>
         <p>Rates by <a className="underline" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Exchange Rate API</a></p>
       </footer>
+      <StickyCta />
     </div>
   );
 }

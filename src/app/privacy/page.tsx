@@ -25,15 +25,15 @@ export default function PrivacyPage() {
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Analytics</h2>
-          <p className="mt-2">We count product events such as &ldquo;a group was created&rdquo; to understand whether Tabsy is useful. These events contain no names, emails, amounts, or free text.</p>
+          <p className="mt-2">Tabsy does not run third-party analytics or advertising trackers. The database has a product-events table designed to count anonymous events such as &ldquo;a group was created&rdquo; (no names, emails, amounts, or free text), but the app does not send those events yet; if that changes, this page will say so first.</p>
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Your controls</h2>
-          <p className="mt-2">You can export your group data as CSV from your profile, and delete your account at any time. Deleting anonymises your profile; expense records remain in your groups so balances stay correct, shown under &ldquo;Deleted user&rdquo;.</p>
+          <p className="mt-2">You can export your group data as CSV from your profile at any time. Account deletion is not self-serve yet: email <a className="underline" href="mailto:aatifahmedsheikh@gmail.com">aatifahmedsheikh@gmail.com</a> from your account email and your profile will be deleted. Expense records remain in your groups so balances stay correct, shown under &ldquo;Deleted user&rdquo;.</p>
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Grievances and contact</h2>
-          <p className="mt-2">Write to <a className="underline" href="mailto:hello@tabsy.app">hello@tabsy.app</a> for any privacy question or complaint. We aim to respond within seven working days.</p>
+          <p className="mt-2">Write to <a className="underline" href="mailto:aatifahmedsheikh@gmail.com">aatifahmedsheikh@gmail.com</a> for any privacy question or complaint. We aim to respond within seven working days.</p>
         </section>
       </div>
     </main>

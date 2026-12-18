@@ -118,9 +118,31 @@ function AddExpenseForm({
   const [date, setDate] = useState(editing?.date ?? todayISO());
   const [note, setNote] = useState(editing?.note ?? "");
   const [method, setMethod] = useState<SplitMethod>(editing?.splitMethod ?? "equal");
-  const [perPerson, setPerPerson] = useState<Record<string, string>>({});
+  const [perPerson, setPerPerson] = useState<Record<string, string>>(() => {
+    if (!editing) return {};
+    const seeded: Record<string, string> = {};
+    for (const split of editing.splits) {
+      if (editing.splitMethod === "percentage") {
+        // weight is basis points; fall back to share proportion
+        const bps =
+          split.weight ??
+          (editing.amountMinor > 0
+            ? Math.round((split.shareMinor / editing.amountMinor) * 10000)
+            : 0);
+        seeded[split.memberId] = String(bps / 100);
+      } else if (editing.splitMethod === "shares") {
+        seeded[split.memberId] = String(split.weight ?? 1);
+      } else if (editing.splitMethod === "exact") {
+        // weight is the entered amount in the expense currency (minor units)
+        const minor = split.weight ?? split.shareMinor;
+        seeded[split.memberId] = String(minor / 10 ** editingExponent);
+      }
+    }
+    return seeded;
+  });
   const [expanded, setExpanded] = useState(Boolean(editing));
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -234,6 +256,13 @@ function AddExpenseForm({
   function validate(): string | null {
     if (!originalMinor || originalMinor <= 0) return "Enter an amount above zero.";
     if (convertedMinor === null) return "Enter a rate to save this expense.";
+    if (convertedMinor <= 0)
+      return `That converts to less than the smallest ${group.currency} amount. Increase the amount or check the rate.`;
+    if (manualRate && marketRate) {
+      const deviation = Math.abs(Number(manualRate) / Number(marketRate) - 1);
+      if (!Number.isFinite(deviation) || deviation > 0.25)
+        return "That rate is more than 25% away from the market rate, so it cannot be saved. Check the rate and try again.";
+    }
     if (convertedMinor > 10_000_000 * 10 ** (getCurrency(group.currency)?.exponent ?? 2))
       return "That amount is above the limit for one expense.";
     if (!description.trim()) return "Add a short description, like “Groceries”.";
@@ -250,7 +279,8 @@ function AddExpenseForm({
     return null;
   }
 
-  function save() {
+  async function save() {
+    if (saving) return;
     const problem = validate();
     if (problem) {
       setError(problem);
@@ -292,21 +322,26 @@ function AddExpenseForm({
       note: note.trim() || undefined,
       createdByMemberId: editing?.createdByMemberId ?? you.id,
     };
-    if (editing) {
-      updateExpense({ ...editing, ...payload });
-      toast.success("Expense updated");
-    } else {
-      addExpense(payload);
-      try {
-        localStorage.removeItem(`tabsy-draft-${group.id}`);
-      } catch {
-        // ignore
+    setSaving(true);
+    try {
+      const saved = editing
+        ? await updateExpense({ ...editing, ...payload })
+        : await addExpense(payload);
+      if (!saved) return; // store already showed the error; keep the sheet open
+      if (!editing) {
+        try {
+          localStorage.removeItem(`tabsy-draft-${group.id}`);
+        } catch {
+          // ignore
+        }
       }
-      toast.success("Expense added", {
+      toast.success(editing ? "Expense updated" : "Expense added", {
         description: `${payload.description} · ${formatMoney(payload.amountMinor, group.currency)}`,
       });
+      onClose();
+    } finally {
+      setSaving(false);
     }
-    onClose();
   }
 
   const currencyOptions = useMemo(() => {
@@ -405,11 +440,15 @@ function AddExpenseForm({
                   )}
                 </div>
               )}
-              {rateDeviation > 0.2 && (
+              {rateDeviation > 0.25 ? (
+                <p className="mt-1.5 font-medium text-owe">
+                  That rate is more than 25% away from the market rate, so this expense cannot be saved with it.
+                </p>
+              ) : rateDeviation > 0.2 ? (
                 <p className="mt-1.5 font-medium text-owe">
                   That rate is more than 20% away from the market rate. Double-check it before saving.
                 </p>
-              )}
+              ) : null}
             </div>
           )}
         </div>
@@ -614,9 +653,9 @@ function AddExpenseForm({
         <PrimaryButton
           onClick={save}
           className="w-full"
-          disabled={!originalMinor || originalMinor <= 0 || !description.trim()}
+          disabled={saving || !originalMinor || originalMinor <= 0 || !description.trim()}
         >
-          {editing ? "Save changes" : "Add expense"}
+          {saving ? "Saving…" : editing ? "Save changes" : "Add expense"}
           {convertedMinor !== null && convertedMinor > 0
             ? ` · ${formatMoney(convertedMinor, group.currency)}`
             : ""}

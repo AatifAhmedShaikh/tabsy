@@ -28,7 +28,7 @@ export default function TermsPage() {
         </section>
         <section>
           <h2 className="font-display text-xl font-bold">Contact</h2>
-          <p className="mt-2">Questions about these terms: <a className="underline" href="mailto:hello@tabsy.app">hello@tabsy.app</a>.</p>
+          <p className="mt-2">Questions about these terms: <a className="underline" href="mailto:aatifahmedsheikh@gmail.com">aatifahmedsheikh@gmail.com</a>.</p>
         </section>
       </div>
     </main>
