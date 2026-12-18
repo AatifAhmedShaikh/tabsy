@@ -1,0 +1,41 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Logo } from "@/components/primitives";
+
+export const metadata: Metadata = { title: "Privacy policy", robots: { index: true } };
+
+export default function PrivacyPage() {
+  return (
+    <main className="mx-auto w-full max-w-[720px] px-5 py-8">
+      <Link href="/" aria-label="Tabsy home"><Logo size={26} /></Link>
+      <h1 className="mt-10 font-display text-[36px] font-extrabold tracking-tight">Privacy policy</h1>
+      <p className="mt-3 rounded-[14px] bg-surface2 px-4 py-3 text-sm text-muted">
+        Draft, pending legal review under India&rsquo;s Digital Personal Data
+        Protection Act. This page describes what Tabsy is built to do; it is
+        not yet a final legal document.
+      </p>
+      <div className="mt-8 space-y-6 leading-relaxed text-ink/90">
+        <section>
+          <h2 className="font-display text-xl font-bold">What we collect</h2>
+          <p className="mt-2">Your name and email address when you sign in, the groups you create or join, and the expenses and settlements recorded in them. Placeholder members added by name hold only that name. We do not collect your contacts, location, or payment credentials, and Tabsy never holds or moves money.</p>
+        </section>
+        <section>
+          <h2 className="font-display text-xl font-bold">Who can see it</h2>
+          <p className="mt-2">Group data is visible only to active members of that group. Your UPI ID, if you add one, is visible only to your groupmates so they can pay you. Invite links show only the group name, its emoji, who invited you, and how many members it has.</p>
+        </section>
+        <section>
+          <h2 className="font-display text-xl font-bold">Analytics</h2>
+          <p className="mt-2">We count product events such as &ldquo;a group was created&rdquo; to understand whether Tabsy is useful. These events contain no names, emails, amounts, or free text.</p>
+        </section>
+        <section>
+          <h2 className="font-display text-xl font-bold">Your controls</h2>
+          <p className="mt-2">You can export your group data as CSV from your profile, and delete your account at any time. Deleting anonymises your profile; expense records remain in your groups so balances stay correct, shown under &ldquo;Deleted user&rdquo;.</p>
+        </section>
+        <section>
+          <h2 className="font-display text-xl font-bold">Grievances and contact</h2>
+          <p className="mt-2">Write to <a className="underline" href="mailto:hello@tabsy.app">hello@tabsy.app</a> for any privacy question or complaint. We aim to respond within seven working days.</p>
+        </section>
+      </div>
+    </main>
+  );
+}
