@@ -6,11 +6,17 @@ import { haptic } from "@/lib/haptics";
 import { Copy, Check, MessageCircle } from "lucide-react";
 import { Sheet, PrimaryButton, SecondaryButton, Avatar, Chip, inputClass } from "@/components/primitives";
 import { useTabsy, todayISO, memberName } from "@/lib/store";
-import type { Group, SettlementMethod } from "@/lib/types";
+import { isActiveMember, type Group, type SettlementMethod } from "@/lib/types";
 import { parseMoneyInput } from "@/lib/money/parse";
 import { formatMoney } from "@/lib/money/format";
 import { getCurrency } from "@/lib/money/currencies";
 import { buildUpiLink, validateVpa } from "@/lib/upi";
+import {
+  buildCashAppLink,
+  buildVenmoLink,
+  validateCashAppTag,
+  validateVenmoUsername,
+} from "@/lib/payments";
 
 export interface SettleTarget {
   fromMemberId: string;
@@ -45,20 +51,53 @@ function SettleForm({
   onClose: () => void;
   target: SettleTarget | null;
 }) {
-  const { recordSettlement, mode } = useTabsy();
+  const { recordSettlement, mode, balancesFor } = useTabsy();
   const you = group.members.find((m) => m.isYou) ?? group.members[0]!;
   const exponent = getCurrency(group.currency)?.exponent ?? 2;
-  const [fromId, setFromId] = useState(target?.fromMemberId ?? you.id);
+  // No explicit target (header "Settle up"): default to the payment
+  // that actually settles you — if you're owed, the biggest debtor
+  // pays you; if you owe, you pay the biggest creditor. Amount is
+  // capped at the smaller side so it never overshoots.
+  const [fallback] = useState<SettleTarget | null>(() => {
+    if (target) return null;
+    const balances = balancesFor(group);
+    const yourNet = balances.get(you.id) ?? 0;
+    if (yourNet === 0) return null;
+    const others = group.members.filter((m) => m.id !== you.id);
+    if (yourNet > 0) {
+      const debtor = others
+        .filter((m) => (balances.get(m.id) ?? 0) < 0)
+        .sort((a, b) => (balances.get(a.id) ?? 0) - (balances.get(b.id) ?? 0))[0];
+      if (!debtor) return null;
+      return {
+        fromMemberId: debtor.id,
+        toMemberId: you.id,
+        amountMinor: Math.min(yourNet, -(balances.get(debtor.id) ?? 0)),
+      };
+    }
+    const creditor = others
+      .filter((m) => (balances.get(m.id) ?? 0) > 0)
+      .sort((a, b) => (balances.get(b.id) ?? 0) - (balances.get(a.id) ?? 0))[0];
+    if (!creditor) return null;
+    return {
+      fromMemberId: you.id,
+      toMemberId: creditor.id,
+      amountMinor: Math.min(-yourNet, balances.get(creditor.id) ?? 0),
+    };
+  });
+  const effectiveTarget = target ?? fallback;
+  const [fromId, setFromId] = useState(effectiveTarget?.fromMemberId ?? you.id);
   const [toId, setToId] = useState(
-    target?.toMemberId ?? group.members.find((m) => !m.isYou)?.id ?? "",
+    effectiveTarget?.toMemberId ?? group.members.find((m) => !m.isYou && isActiveMember(m))?.id ?? "",
   );
   const [amount, setAmount] = useState(
-    target ? (target.amountMinor / 10 ** exponent).toString() : "",
+    effectiveTarget ? (effectiveTarget.amountMinor / 10 ** exponent).toString() : "",
   );
   const [method, setMethod] = useState<SettlementMethod>(
-    group.currency === "INR" ? "upi" : "bank",
+    group.currency === "INR" ? "upi" : group.currency === "USD" ? "venmo" : "bank",
   );
-  const [awaitingConfirm, setAwaitingConfirm] = useState(false);
+  // Which payment app we handed off to, while we wait to ask "did you pay?"
+  const [awaitingConfirm, setAwaitingConfirm] = useState<SettlementMethod | null>(null);
   const [qrState, setQrState] = useState<{ link: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,25 +115,48 @@ function SettleForm({
   const receiver = group.members.find((m) => m.id === toId);
   const payer = group.members.find((m) => m.id === fromId);
   const receiverIsYou = Boolean(receiver?.isYou);
-  // Real UPI links only for the user's own data (cloud) and
-  // only to a valid VPA the user entered — demo seed VPAs are fake.
-  const canUpi =
+  // Real payment links only for the user's own data (cloud) and only to
+  // a valid handle the receiver entered — demo seed handles are fake.
+  // UPI settles INR groups; Venmo and Cash App settle USD groups. Every
+  // applicable option is shown; Tabsy never claims any of them worked.
+  const canPay =
     mode !== "demo" &&
     !receiverIsYou &&
-    group.currency === "INR" &&
-    receiver?.upiId &&
-    validateVpa(receiver.upiId) &&
+    receiver !== undefined &&
     amountMinor !== null &&
     amountMinor > 0;
-
-  const upiLink = canUpi
-    ? buildUpiLink({
-        vpa: receiver!.upiId!,
-        name: receiver!.isYou ? "Tabsy settlement" : receiver!.name,
-        amountMinor: amountMinor!,
+  const payOptions: { method: SettlementMethod; label: string; href: string }[] = [];
+  if (canPay && group.currency === "INR" && receiver.upiId && validateVpa(receiver.upiId)) {
+    payOptions.push({
+      method: "upi",
+      label: `Pay ${formatMoney(amountMinor, group.currency)} via UPI`,
+      href: buildUpiLink({
+        vpa: receiver.upiId,
+        name: receiver.name,
+        amountMinor,
         note: `${group.name} on Tabsy`,
-      })
-    : null;
+      }),
+    });
+  }
+  if (canPay && group.currency === "USD" && receiver.venmoUsername && validateVenmoUsername(receiver.venmoUsername)) {
+    payOptions.push({
+      method: "venmo",
+      label: `Pay ${formatMoney(amountMinor, group.currency)} via Venmo`,
+      href: buildVenmoLink({
+        username: receiver.venmoUsername,
+        amountMinor,
+        note: `${group.name} on Tabsy`,
+      }),
+    });
+  }
+  if (canPay && group.currency === "USD" && receiver.cashAppTag && validateCashAppTag(receiver.cashAppTag)) {
+    payOptions.push({
+      method: "cashapp",
+      label: `Pay ${formatMoney(amountMinor, group.currency)} via Cash App`,
+      href: buildCashAppLink({ cashtag: receiver.cashAppTag, amountMinor }),
+    });
+  }
+  const upiLink = payOptions.find((o) => o.method === "upi")?.href ?? null;
 
   const qr = qrState && qrState.link === upiLink ? qrState.url : null;
   useEffect(() => {
@@ -137,9 +199,20 @@ function SettleForm({
       });
       if (!saved) return; // store showed the error; keep the sheet open
       haptic("success");
-      toast.success("Settlement recorded", {
-        description: `${memberName(group, fromId)} paid ${memberName(group, toId)} ${formatMoney(amountMinor, group.currency)}`,
-      });
+      const receiverMember = group.members.find((m) => m.id === toId);
+      const pendingConfirm =
+        mode === "cloud" &&
+        receiverMember &&
+        !receiverMember.placeholder &&
+        !receiverMember.isYou;
+      toast.success(
+        pendingConfirm ? "Marked as paid" : "Settlement recorded",
+        {
+          description: pendingConfirm
+            ? `${receiverMember.name} needs to confirm before balances update.`
+            : `${memberName(group, fromId)} paid ${memberName(group, toId)} ${formatMoney(amountMinor, group.currency)}`,
+        },
+      );
       onClose();
     } finally {
       setSaving(false);
@@ -170,7 +243,7 @@ function SettleForm({
             <span className="mb-1.5 block text-sm font-medium text-muted">From</span>
             <select value={fromId} onChange={(e) => setFromId(e.target.value)} className={inputClass}>
               {group.members.map((m) => (
-                <option key={m.id} value={m.id}>{m.isYou ? "You" : m.name}</option>
+                <option key={m.id} value={m.id}>{m.isYou ? "You" : m.name}{isActiveMember(m) ? "" : ` (${m.status})`}</option>
               ))}
             </select>
           </label>
@@ -178,7 +251,7 @@ function SettleForm({
             <span className="mb-1.5 block text-sm font-medium text-muted">To</span>
             <select value={toId} onChange={(e) => setToId(e.target.value)} className={inputClass}>
               {group.members.map((m) => (
-                <option key={m.id} value={m.id}>{m.isYou ? "You" : m.name}</option>
+                <option key={m.id} value={m.id}>{m.isYou ? "You" : m.name}{isActiveMember(m) ? "" : ` (${m.status})`}</option>
               ))}
             </select>
           </label>
@@ -205,26 +278,39 @@ function SettleForm({
               {amountMinor ? formatMoney(amountMinor, group.currency) : ""}?
             </p>
             <p className="mt-1 text-sm text-muted">
-              Tabsy can&rsquo;t see your UPI app, so only record it once the payment has gone through.
+              Tabsy can&rsquo;t see your payment app, so only record it once the payment has gone through.
             </p>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <PrimaryButton onClick={() => record("upi")} disabled={saving}>
+              <PrimaryButton onClick={() => record(awaitingConfirm)} disabled={saving}>
                 {saving ? "Saving…" : "Yes, record it"}
               </PrimaryButton>
-              <SecondaryButton onClick={() => setAwaitingConfirm(false)}>Not yet</SecondaryButton>
+              <SecondaryButton onClick={() => setAwaitingConfirm(null)}>Not yet</SecondaryButton>
             </div>
           </div>
         ) : (
           <>
-            {canUpi && upiLink && (
+            {payOptions.length > 0 && (
               <div className="space-y-3">
-                <a
-                  href={upiLink}
-                  onClick={() => setTimeout(() => setAwaitingConfirm(true), 400)}
-                  className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-mango px-6 font-semibold text-navy transition active:translate-y-px"
-                >
-                  Pay {formatMoney(amountMinor!, group.currency)} via UPI
-                </a>
+                {payOptions.map((option, index) => (
+                  <a
+                    key={option.method}
+                    href={option.href}
+                    {...(option.method === "upi"
+                      ? {}
+                      : { target: "_blank", rel: "noreferrer" })}
+                    onClick={() =>
+                      setTimeout(() => setAwaitingConfirm(option.method), 400)
+                    }
+                    className={
+                      index === 0
+                        ? "flex h-[52px] w-full items-center justify-center rounded-[14px] bg-mango px-6 font-semibold text-navy transition active:translate-y-px"
+                        : "flex h-[52px] w-full items-center justify-center rounded-[14px] border-[1.5px] border-ink px-6 font-semibold text-ink transition active:translate-y-px"
+                    }
+                  >
+                    {option.label}
+                  </a>
+                ))}
+                {upiLink && (
                 <div className="hidden items-center gap-4 rounded-[16px] bg-surface2 px-4 py-3 sm:flex">
                   {qr && (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -245,16 +331,18 @@ function SettleForm({
                     </button>
                   </div>
                 </div>
+                )}
               </div>
             )}
 
-            {mode === "demo" && group.currency === "INR" && (
+            {mode === "demo" && (group.currency === "INR" || group.currency === "USD") && (
               <p className="text-sm text-muted">
-                Demo data uses fake UPI IDs, so no real payment can be opened
-                here. Record the settlement below to see how it works.
+                Demo data uses fake payment handles, so no real payment can
+                be opened here. Record the settlement below to see how it
+                works.
               </p>
             )}
-            {mode !== "demo" && receiverIsYou && group.currency === "INR" && (
+            {mode !== "demo" && receiverIsYou && (
               <p className="text-sm text-muted">
                 This payment is coming to you, so there is nothing to pay here.
                 Once {payer?.name ?? "they"} has paid you, record it below.
@@ -265,13 +353,35 @@ function SettleForm({
                 {receiver.name} has no UPI ID saved, so pay another way and record it below.
               </p>
             )}
+            {mode === "cloud" && group.currency === "USD" && receiver && !receiverIsYou && !receiver.venmoUsername && !receiver.cashAppTag && (
+              <p className="text-sm text-muted">
+                {receiver.name} has no Venmo username or $cashtag saved, so
+                pay another way and record it below.
+              </p>
+            )}
 
             <div>
               <p className="mb-2 text-sm font-medium text-muted">Paid another way?</p>
               <div className="flex flex-wrap gap-2">
-                {(["upi", "cash", "bank", "other"] as SettlementMethod[]).map((m) => (
+                {(
+                  group.currency === "INR"
+                    ? (["upi", "cash", "bank", "other"] as SettlementMethod[])
+                    : group.currency === "USD"
+                      ? (["venmo", "cashapp", "cash", "bank", "other"] as SettlementMethod[])
+                      : (["cash", "bank", "other"] as SettlementMethod[])
+                ).map((m) => (
                   <Chip key={m} active={method === m} onClick={() => setMethod(m)}>
-                    {m === "upi" ? "UPI" : m === "cash" ? "Cash" : m === "bank" ? "Bank transfer" : "Other"}
+                    {m === "upi"
+                      ? "UPI"
+                      : m === "venmo"
+                        ? "Venmo"
+                        : m === "cashapp"
+                          ? "Cash App"
+                          : m === "cash"
+                            ? "Cash"
+                            : m === "bank"
+                              ? "Bank transfer"
+                              : "Other"}
                   </Chip>
                 ))}
               </div>
