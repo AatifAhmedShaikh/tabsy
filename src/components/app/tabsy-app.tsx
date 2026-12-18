@@ -27,6 +27,7 @@ import {
   Sheet,
   inputClass,
   Chip,
+  ReceiptIllustration,
 } from "@/components/primitives";
 import { TabsyProvider, useTabsy } from "@/lib/store";
 import type { Group } from "@/lib/types";
@@ -36,6 +37,7 @@ import { validateVpa } from "@/lib/upi";
 import { GroupView } from "./group-view";
 import { CreateGroupSheet, InviteSheet } from "./create-group";
 import { AddExpenseSheet } from "./add-expense";
+import { AppSkeleton } from "./app-skeleton";
 
 type View = "home" | "activity" | "you";
 
@@ -276,7 +278,7 @@ function Shell() {
       {sortedGroups.length === 0 ? (
         <div className="mt-4 space-y-3">
           <div className="rounded-[20px] bg-surface px-5 py-6">
-            <p className="text-[30px] leading-none" aria-hidden="true">🧾</p>
+            <ReceiptIllustration size={52} />
             <p className="mt-3 font-display text-[20px] font-bold">Your groups will live here</p>
             <p className="mt-1.5 max-w-[52ch] leading-relaxed text-muted">
               One group per flat, trip or dinner crew. Each group shows who
@@ -581,18 +583,10 @@ function Shell() {
   );
 
   if (store.cloudConfigured && !store.authChecked) {
-    return (
-      <main className="flex min-h-dvh items-center justify-center px-5" aria-busy="true">
-        <p className="text-muted">Opening your groups…</p>
-      </main>
-    );
+    return <AppSkeleton />;
   }
   if (mustSignIn) {
-    return (
-      <main className="flex min-h-dvh items-center justify-center px-5" aria-busy="true">
-        <p className="text-muted">Taking you to sign in…</p>
-      </main>
-    );
+    return <AppSkeleton label="Taking you to sign in…" />;
   }
 
   return (

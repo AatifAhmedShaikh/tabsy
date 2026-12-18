@@ -219,7 +219,8 @@ export function Sheet({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button
-        aria-label="Close"
+        aria-hidden="true"
+        tabIndex={-1}
         className="absolute inset-0 bg-navy/45"
         onClick={onClose}
       />
@@ -287,6 +288,33 @@ export function Chip({
     >
       {children}
     </button>
+  );
+}
+
+/** Flat receipt illustration in design tokens, for empty states. */
+export function ReceiptIllustration({ size = 56 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      role="img"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path
+        d="M14 4h36v52l-4.5-3.5L41 56l-4.5-3.5L32 56l-4.5-3.5L23 56l-4.5-3.5L14 56Z"
+        fill="var(--surface-2)"
+        stroke="var(--ink)"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      <rect x="21" y="14" width="22" height="5" rx="2.5" fill="#FFB400" />
+      <rect x="21" y="25" width="16" height="4" rx="2" fill="var(--muted)" opacity="0.55" />
+      <rect x="21" y="34" width="19" height="4" rx="2" fill="var(--muted)" opacity="0.55" />
+      <circle cx="43" cy="44" r="6" fill="#5FD3B0" stroke="var(--ink)" strokeWidth="2" />
+      <path d="M40.5 44l2 2 3.5-4" fill="none" stroke="#14213D" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

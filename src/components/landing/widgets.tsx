@@ -6,7 +6,6 @@ import { splitEqual } from "@/lib/money/split";
 import { convertMinor } from "@/lib/money/fx";
 import { formatMoney } from "@/lib/money/format";
 import { indicativeRate } from "@/lib/fx-rates";
-import { AnimatedMoney } from "./motion";
 
 function WidgetShell({
   color,
@@ -55,10 +54,9 @@ export function SplitWidget() {
         <label htmlFor="split-amount" className="text-sm font-medium text-muted">
           Dinner bill
         </label>
-        <AnimatedMoney
-          minor={amount * 100}
-          className="amount font-display text-[28px] font-extrabold text-ink"
-        />
+        <span className="amount font-display text-[28px] font-extrabold text-ink">
+          {formatMoney(amount * 100, "INR")}
+        </span>
       </div>
       <input
         id="split-amount"
@@ -108,7 +106,7 @@ export function SplitWidget() {
         <div className="rounded-[16px] bg-surface2 px-4 py-3.5">
           <p className="text-[15px] text-ink">
             Each share is{" "}
-            <AnimatedMoney minor={perPerson} className="amount font-bold" />.{" "}
+            <span className="amount font-bold">{formatMoney(perPerson, "INR")}</span>.{" "}
             {members
               .filter((_, i) => i !== payer)
               .slice(0, 3)
@@ -124,10 +122,10 @@ export function SplitWidget() {
 }
 
 const TRIP_CURRENCIES = [
-  { code: "AED", label: "Dirham", place: "Dubai weekend", preset: 240, color: "#B79CFF" },
-  { code: "THB", label: "Baht", place: "Bangkok trip", preset: 1800, color: "#FF7A9E" },
-  { code: "USD", label: "Dollars", place: "Work trip", preset: 85, color: "#6EC3FF" },
-  { code: "JPY", label: "Yen", place: "Tokyo run", preset: 6400, color: "#FF6B57" },
+  { code: "AED", label: "Dirham", place: "Dubai weekend", preset: 240, min: 60, max: 720, step: 10, color: "#B79CFF" },
+  { code: "THB", label: "Baht", place: "Bangkok trip", preset: 1800, min: 500, max: 5400, step: 50, color: "#FF7A9E" },
+  { code: "USD", label: "Dollars", place: "Work trip", preset: 85, min: 25, max: 255, step: 5, color: "#6EC3FF" },
+  { code: "JPY", label: "Yen", place: "Tokyo run", preset: 6400, min: 1600, max: 19200, step: 100, color: "#FF6B57" },
 ] as const;
 
 export function CurrencyWidget() {
@@ -173,16 +171,16 @@ export function CurrencyWidget() {
         <label htmlFor="fx-amount" className="text-sm font-medium text-muted">
           You paid ({selected.label.toLowerCase()})
         </label>
-        <span className="amount font-display text-[28px] font-extrabold text-ink">
-          {formatMoney(originalMinor, selected.code)}
+        <span className="amount font-display text-[28px] font-extrabold text-ink" dir="ltr">
+          {selected.code} {amount.toLocaleString("en-IN")}
         </span>
       </div>
       <input
         id="fx-amount"
         type="range"
-        min={selected.preset / 4}
-        max={selected.preset * 3}
-        step={selected.code === "JPY" ? 100 : 5}
+        min={selected.min}
+        max={selected.max}
+        step={selected.step}
         value={amount}
         onChange={(e) => setAmount(Number(e.target.value))}
         className="mt-2 w-full accent-[#14213D]"
@@ -190,13 +188,12 @@ export function CurrencyWidget() {
       <div className="mt-auto pt-5">
         <div className="rounded-[16px] bg-surface2 px-4 py-3.5">
           <p className="flex items-center gap-2 text-[15px] text-ink">
-            <AnimatedMoney minor={inrMinor} className="amount font-bold" />
+            <span className="amount font-bold">{formatMoney(inrMinor, "INR")}</span>
             <ArrowRight size={16} aria-hidden="true" />
             <span>
-              <AnimatedMoney
-                minor={shares[0]?.shareMinor ?? 0}
-                className="amount font-bold"
-              />{" "}
+              <span className="amount font-bold">
+                {formatMoney(shares[0]?.shareMinor ?? 0, "INR")}
+              </span>{" "}
               each, split 4 ways
             </span>
           </p>
