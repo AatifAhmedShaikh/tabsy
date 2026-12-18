@@ -14,7 +14,7 @@ const DEVICE_IMPORTED_KEY = "tabsy-device-imported-groups";
 
 export function emptyDeviceState(): TabsyState {
   return {
-    profile: { name: "", username: null, upiId: "", defaultCurrency: "INR", theme: "system" },
+    profile: { name: "", username: null, upiId: "", venmoUsername: "", cashAppTag: "", defaultCurrency: "INR", theme: "system" },
     groups: [],
     expenses: [],
     settlements: [],
