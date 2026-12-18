@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   Home,
@@ -16,14 +16,12 @@ import {
   Trash2,
   RotateCcw,
   LogOut,
-  CloudUpload,
 } from "lucide-react";
 import {
   Logo,
   AvatarStack,
   BalanceWords,
   PrimaryButton,
-  EmptyState,
   Sheet,
   inputClass,
   Chip,
@@ -33,7 +31,6 @@ import type { Group } from "@/lib/types";
 import { formatMoney } from "@/lib/money/format";
 import { validateVpa } from "@/lib/upi";
 import { GroupView } from "./group-view";
-import { AuthSheet } from "./auth-sheet";
 import { CreateGroupSheet, InviteSheet } from "./create-group";
 import { AddExpenseSheet } from "./add-expense";
 
@@ -46,6 +43,7 @@ function csvCell(value: string): string {
 
 function Shell() {
   const store = useTabsy();
+  const router = useRouter();
   const params = useSearchParams();
   const [view, setView] = useState<View>("home");
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
@@ -55,10 +53,17 @@ function Shell() {
   const [inviteGroup, setInviteGroup] = useState<Group | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(() => params.get("add") === "1");
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [authOpen, setAuthOpen] = useState(() => params.get("auth") === "failed");
   const [mountedAt] = useState(() => Date.now());
 
   const { state } = store;
+
+  const mustSignIn = store.cloudConfigured && store.authChecked && store.mode === "demo";
+  useEffect(() => {
+    if (!mustSignIn) return;
+    const query = params.toString();
+    const next = query ? `/app?${query}` : "/app";
+    router.replace(`/login?next=${encodeURIComponent(next)}`);
+  }, [mustSignIn, params, router]);
   const selectedGroup = state.groups.find((g) => g.id === selectedGroupId) ?? null;
   const lastGroup =
     state.groups.find((g) => g.id === state.lastGroupId) ?? state.groups[0] ?? null;
@@ -164,21 +169,6 @@ function Shell() {
         {state.profile.name ? `Hey ${state.profile.name.split(" ")[0]}` : "Your groups"}
       </h1>
 
-      {store.mode === "demo" && store.cloudConfigured && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-3.5">
-          <CloudUpload size={20} strokeWidth={1.75} className="shrink-0 text-muted" />
-          <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
-            <span className="font-semibold">Demo data — sign in to sync.</span>{" "}
-            <span className="text-muted">These groups live on this device. Sign in for your real groups, on every phone.</span>
-          </p>
-          <button
-            onClick={() => setAuthOpen(true)}
-            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
-          >
-            Sign in
-          </button>
-        </div>
-      )}
 
       <div className="mt-5 space-y-4">
         {totalsByCurrency.map(([currency, totals]) => (
@@ -215,10 +205,36 @@ function Shell() {
       </div>
 
       {sortedGroups.length === 0 ? (
-        <EmptyState
-          line="No groups yet. Start one for your flat, a trip, or tonight's dinner."
-          action={<PrimaryButton onClick={() => setCreateOpen(true)}>Start a group</PrimaryButton>}
-        />
+        <div className="mt-4 space-y-3">
+          <div className="rounded-[20px] bg-surface px-5 py-6">
+            <p className="text-[30px] leading-none" aria-hidden="true">🧾</p>
+            <p className="mt-3 font-display text-[20px] font-bold">Your groups will live here</p>
+            <p className="mt-1.5 max-w-[52ch] leading-relaxed text-muted">
+              One group per flat, trip or dinner crew. Each group shows who
+              is in it and exactly what you owe or are owed — no spreadsheet,
+              no scrolling the chat to find who paid for the cab.
+            </p>
+            <div className="mt-4">
+              <PrimaryButton onClick={() => setCreateOpen(true)}>Start your first group</PrimaryButton>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-[20px] border border-dashed border-line px-5 py-5">
+              <p className="font-semibold">Balances appear here</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                Once expenses exist, the top of this page totals what you are
+                owed and what you owe, per currency.
+              </p>
+            </div>
+            <div className="rounded-[20px] border border-dashed border-line px-5 py-5">
+              <p className="font-semibold">Friends join by link</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                Add people by name now; share the invite link on WhatsApp and
+                their history is waiting when they arrive.
+              </p>
+            </div>
+          </div>
+        </div>
       ) : (
         <ul className="mt-2 divide-y divide-line">
           {sortedGroups.map((group) => {
@@ -273,7 +289,14 @@ function Shell() {
       <h1 className="font-display text-[28px] font-extrabold tracking-tight">Activity</h1>
       <p className="mt-1 text-muted">Everything across your groups, newest first.</p>
       {store.activityFor().length === 0 && (
-        <EmptyState line="Nothing yet. Add an expense or settle up and it will show here." />
+        <div className="mt-6 rounded-[20px] border border-dashed border-line px-5 py-6">
+          <p className="font-display text-[20px] font-bold">Nothing has happened yet</p>
+          <p className="mt-1.5 max-w-[52ch] leading-relaxed text-muted">
+            Every expense, edit, settlement and new member across your groups
+            lands here, newest first — the shared record nobody has to argue
+            about later. Add your first expense from the + button.
+          </p>
+        </div>
       )}
       <ul className="mt-4 divide-y divide-line">
         {store.activityFor().map((item) => {
@@ -386,31 +409,30 @@ function Shell() {
           <button
             onClick={async () => {
               await store.signOut();
-              setSelectedGroupId(null);
-              setView("home");
-              toast.success("Signed out", { description: "Demo data on this device is showing again." });
+              toast.success("Signed out");
+              router.replace("/login");
             }}
             className="inline-flex h-11 items-center gap-2 rounded-full border-[1.5px] border-ink px-5 font-semibold"
           >
             <LogOut size={17} strokeWidth={1.75} /> Sign out
           </button>
         </div>
-      ) : store.cloudConfigured ? (
-        <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
-          <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
-            <span className="font-semibold">Demo data — sign in to sync.</span>{" "}
-            <span className="text-muted">Sign in to use Tabsy with friends across phones.</span>
+      ) : !store.cloudConfigured ? (
+        <div className="mt-8 rounded-[16px] bg-surface px-4 py-4">
+          <p className="text-sm leading-relaxed">
+            <span className="font-semibold">Dev demo — no Supabase keys in this build.</span>{" "}
+            <span className="text-muted">Seed data on this device only. Production sends signed-out visitors to the login page.</span>
           </p>
-          <button
-            onClick={() => setAuthOpen(true)}
-            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
-          >
-            Sign in
-          </button>
         </div>
       ) : null}
 
       <h2 className="mt-10 font-display text-xl font-bold">Export</h2>
+      {state.groups.length === 0 && (
+        <p className="mt-2 rounded-[16px] border border-dashed border-line px-4 py-4 text-sm leading-relaxed text-muted">
+          Each group gets a CSV export here — every expense and settlement,
+          for your records or a spreadsheet.
+        </p>
+      )}
       <ul className="mt-2 divide-y divide-line">
         {state.groups.map((group) => (
           <li key={group.id} className="flex items-center gap-3 py-3.5">
@@ -426,13 +448,12 @@ function Shell() {
         ))}
       </ul>
 
-      {store.mode === "demo" && (
+      {!store.cloudConfigured && (
       <div className="mt-10 rounded-[16px] bg-surface px-4 py-4">
-        <p className="font-semibold">Demo data lives on this device</p>
+        <p className="font-semibold">Dev demo data lives on this device</p>
         <p className="mt-1 text-sm leading-relaxed text-muted">
-          These groups are stored in your browser so you can try the whole
-          flow. Sign in to sync across phones and invite real accounts —
-          demo groups stay on this device and are not uploaded.
+          This build has no Supabase keys, so seed groups are stored in
+          your browser for development. They are never uploaded anywhere.
         </p>
         <button
           onClick={() => {
@@ -469,6 +490,21 @@ function Shell() {
   ) : (
     homeContent
   );
+
+  if (store.cloudConfigured && !store.authChecked) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center px-5" aria-busy="true">
+        <p className="text-muted">Opening your groups…</p>
+      </main>
+    );
+  }
+  if (mustSignIn) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center px-5" aria-busy="true">
+        <p className="text-muted">Taking you to sign in…</p>
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[320px_1fr]">
@@ -598,7 +634,6 @@ function Shell() {
         </div>
       </nav>
 
-      <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} />
       <CreateGroupSheet
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -643,11 +678,10 @@ function Shell() {
                 // No self-serve deletion endpoint yet; never fake it.
                 await store.signOut();
                 setDeleteOpen(false);
-                setSelectedGroupId(null);
-                setView("home");
                 toast("Signed out", {
                   description: "Account deletion is not self-serve yet — email support and we will delete it. Nothing was deleted just now.",
                 });
+                router.replace("/login");
                 return;
               }
               store.resetDemo();

@@ -64,6 +64,8 @@ export type StoreMode = "demo" | "cloud";
 interface Store {
   state: TabsyState;
   ready: boolean;
+  /** true once the initial session check finished (always true unconfigured) */
+  authChecked: boolean;
   /** demo = local seed/localStorage; cloud = signed in, Supabase-backed */
   mode: StoreMode;
   /** true when a Supabase project is configured (sign-in is possible) */
@@ -113,8 +115,14 @@ function emptyCloudState(): TabsyState {
 }
 
 export function TabsyProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<TabsyState>(() => seedState());
+  // Configured builds never seed the app surface: signed out means the
+  // login page, signed in means real data. Seed data is dev-only
+  // (no Supabase keys) plus the landing demo.
+  const [state, setState] = useState<TabsyState>(() =>
+    isSupabaseConfigured ? emptyCloudState() : seedState(),
+  );
   const [ready, setReady] = useState(false);
+  const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
   const [user, setUser] = useState<User | null>(null);
   const hydrated = useRef(false);
   const supabaseRef = useRef<SupabaseClient | null>(null);
@@ -154,17 +162,19 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     return next;
   }, [user, getSupabase]);
 
-  // Demo hydration + auth session tracking.
+  // Dev-demo hydration (unconfigured only) + auth session tracking.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as TabsyState;
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        if (parsed && Array.isArray(parsed.groups)) setState(parsed);
+    if (!isSupabaseConfigured) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as TabsyState;
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          if (parsed && Array.isArray(parsed.groups)) setState(parsed);
+        }
+      } catch {
+        // corrupted storage falls back to seed data
       }
-    } catch {
-      // corrupted storage falls back to seed data
     }
     hydrated.current = true;
     setReady(true);
@@ -182,18 +192,15 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         modeRef.current = "cloud";
         setState(emptyCloudState());
       } else if (!nextUser && previousId) {
+        // Signed out of a configured build: clear to empty. The app
+        // surface redirects to /login; demo data never reappears here.
         modeRef.current = "demo";
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          const parsed = raw ? (JSON.parse(raw) as TabsyState) : null;
-          setState(parsed && Array.isArray(parsed.groups) ? parsed : seedState());
-        } catch {
-          setState(seedState());
-        }
+        setState(emptyCloudState());
       }
     };
     supabase.auth.getSession().then(({ data }) => {
       handleSession(data.session?.user ?? null);
+      if (!cancelled) setAuthChecked(true);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       handleSession(session?.user ?? null);
@@ -289,6 +296,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       ready,
+      authChecked,
       mode,
       cloudConfigured: isSupabaseConfigured,
       userEmail: user?.email ?? null,
@@ -601,7 +609,7 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
         setState(seedState());
       },
     }),
-    [state, ready, mode, user, balancesFor, pushActivity, cloudWrite, getSupabase, refresh],
+    [state, ready, authChecked, mode, user, balancesFor, pushActivity, cloudWrite, getSupabase, refresh],
   );
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
