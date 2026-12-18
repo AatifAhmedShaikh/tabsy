@@ -1,4 +1,5 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { normalizeRateValue, usdCrossRate } from "./fx-rates";
 import {
   GROUP_COLORS,
   type ActivityItem,
@@ -38,6 +39,9 @@ interface ProfileRow {
   display_name: string;
   username?: string | null;
   upi_id: string | null;
+  // Optional: absent until migration 0006 is applied (see profileSelect).
+  venmo_username?: string | null;
+  cash_app_tag?: string | null;
   default_currency: string;
   flags: { theme?: string } | null;
 }
@@ -102,6 +106,7 @@ interface SettlementRow {
   note: string | null;
   settled_on: string;
   status: string;
+  source?: string | null;
   recorded_by_member_id: string;
   void_reason: string | null;
   created_at: string;
@@ -120,8 +125,100 @@ interface GroupFxRow {
   rate: number | string;
 }
 
+/**
+ * Map a raw server/auth/network error onto copy that is safe to show.
+ * The RPCs raise plain-English exceptions ("only the owner can archive
+ * the group"); those pass through. Anything technical (Postgres,
+ * PostgREST, JWT, fetch failures) becomes a friendly sentence — the raw
+ * detail is logged by `fail` / the caller, never toasted.
+ */
+export function friendlyErrorMessage(
+  error: unknown,
+  fallback = "Something went wrong. Check your connection and try again.",
+): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : error && typeof error === "object" && "message" in error
+          ? String((error as { message: unknown }).message ?? "")
+          : "";
+  const msg = raw.trim();
+  if (!msg) return fallback;
+  const lower = msg.toLowerCase();
+
+  if (/failed to fetch|network|load failed|fetch failed|networkerror|timed out|timeout/.test(lower))
+    return "Could not reach Tabsy. Check your connection and try again.";
+  if (/jwt|token.*(expired|invalid)|session.*(expired|missing)|not signed in|unauthorized|401/.test(lower))
+    return "Your session has expired. Sign in again to continue.";
+  if (/rate limit|too many requests|429/.test(lower))
+    return "Too many tries just now. Wait a minute and try again.";
+  if (/this group is archived/.test(lower))
+    return "This group is archived, so it is read-only. Unarchive it to make changes.";
+  if (/someone else changed this expense/.test(lower))
+    return "Someone else changed this just now. Refresh and try again.";
+  if (/only the owner can/.test(lower))
+    return "Only the group owner can do that.";
+  if (/not a member of this group|you were removed from this group/.test(lower))
+    return "You are no longer a member of this group.";
+  if (/invite link is no longer valid/.test(lower))
+    return "That invite link is no longer valid. Ask for a fresh one.";
+  if (/every participant must be an active member|payer must be an active member|both people must be members/.test(lower))
+    return "Someone in this split is no longer an active member of the group.";
+  if (/duplicate key|already exists|unique constraint/.test(lower))
+    return "That already exists, so nothing was changed.";
+  if (/permission denied|row-level security|rls|insufficient_privilege|42501/.test(lower))
+    return "You do not have permission to do that.";
+  if (/could not find the function|schema cache|pgrst|relation .* does not exist|column .* does not exist/.test(lower))
+    return "Tabsy is still updating on the server. Try again in a few minutes.";
+
+  // RPC exceptions are written as short human sentences; let those
+  // through (capitalised), but never leak SQL/identifier-shaped text.
+  const looksTechnical =
+    /[_={}[\]<>]|::|\bsql\b|\bpostgres|\bconstraint\b|\bviolates\b|\bnull value\b|\binvalid input\b|\bsyntax\b/i.test(
+      msg,
+    );
+  if (!looksTechnical && msg.length <= 160 && /^[a-zA-Z]/.test(msg)) {
+    return msg.charAt(0).toUpperCase() + msg.slice(1);
+  }
+  return fallback;
+}
+
 function fail(error: { message: string } | null): void {
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[tabsy] server error:", error);
+    throw new Error(friendlyErrorMessage(error));
+  }
+}
+
+const PROFILE_COLUMNS =
+  "id, display_name, username, upi_id, venmo_username, cash_app_tag, default_currency, flags";
+const PROFILE_COLUMNS_LEGACY =
+  "id, display_name, username, upi_id, default_currency, flags";
+const GROUPMATE_PROFILE_COLUMNS =
+  "id, display_name, upi_id, venmo_username, cash_app_tag, default_currency, flags";
+const GROUPMATE_PROFILE_COLUMNS_LEGACY =
+  "id, display_name, upi_id, default_currency, flags";
+
+/**
+ * Run a profiles select, retrying without the payment-handle columns if
+ * migration 0006 has not been applied yet, so an early client deploy
+ * degrades to "no Venmo/Cash App handles" instead of failing to load.
+ */
+async function profileSelect<T>(
+  run: (columns: string) => PromiseLike<{ data: T; error: { message: string } | null }>,
+  columns: string,
+  legacyColumns: string,
+): Promise<T> {
+  const first = await run(columns);
+  if (!first.error) return first.data;
+  if (!/venmo_username|cash_app_tag/.test(first.error.message)) {
+    fail(first.error);
+  }
+  const retry = await run(legacyColumns);
+  fail(retry.error);
+  return retry.data;
 }
 
 const ACTIVITY_KIND: Record<string, ActivityItem["kind"]> = {
@@ -130,7 +227,14 @@ const ACTIVITY_KIND: Record<string, ActivityItem["kind"]> = {
   expense_deleted: "expense",
   expense_restored: "expense",
   settlement_recorded: "settlement",
+  settlement_pending: "settlement",
+  settlement_confirmed: "settlement",
+  settlement_rejected: "settlement",
+  settlement_claimed: "settlement",
   settlement_voided: "settlement",
+  settle_link_created: "invite",
+  settle_link_revoked: "invite",
+  expenses_resplit: "expense",
   placeholder_added: "member",
   member_joined: "member",
   member_claimed: "member",
@@ -181,6 +285,35 @@ function activityText(
       return { text: `${who} restored ${description ?? "an expense"}` };
     case "settlement_recorded":
       return { text: `${who} recorded a settlement` };
+    case "settlement_pending":
+      return {
+        text: `${who} marked a settlement as paid`,
+        detail: "Waiting for the receiver to confirm",
+      };
+    case "settlement_confirmed":
+      return { text: `${who} confirmed a settlement` };
+    case "settlement_rejected":
+      return {
+        text: `${who} rejected a settlement claim`,
+        detail: typeof payload.reason === "string" ? payload.reason : undefined,
+      };
+    case "settlement_claimed":
+      return {
+        text: `${who} says they paid`,
+        detail: "Via settle link · waiting for confirmation",
+      };
+    case "settle_link_created":
+      return { text: `${who} created a settle link` };
+    case "settle_link_revoked":
+      return { text: `${who} revoked a settle link` };
+    case "expenses_resplit":
+      return {
+        text: `${who} included a member in past expenses`,
+        detail:
+          typeof payload.resplit_count === "number"
+            ? `${payload.resplit_count} equal-split ${payload.resplit_count === 1 ? "expense" : "expenses"} re-split`
+            : undefined,
+      };
     case "settlement_voided":
       return {
         text: `${who} voided a settlement`,
@@ -223,12 +356,13 @@ export async function fetchCloudState(
   supabase: SupabaseClient,
   user: User,
 ): Promise<TabsyState> {
-  const [profileRes, membershipsRes, categoriesRes] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("id, display_name, username, upi_id, default_currency, flags")
-      .eq("id", user.id)
-      .maybeSingle(),
+  const [profileData, membershipsRes, categoriesRes] = await Promise.all([
+    profileSelect(
+      (columns) =>
+        supabase.from("profiles").select(columns).eq("id", user.id).maybeSingle(),
+      PROFILE_COLUMNS,
+      PROFILE_COLUMNS_LEGACY,
+    ),
     supabase
       .from("group_members")
       .select("group_id")
@@ -236,11 +370,10 @@ export async function fetchCloudState(
       .eq("status", "active"),
     supabase.from("categories").select("id, key, name"),
   ]);
-  fail(profileRes.error);
   fail(membershipsRes.error);
   fail(categoriesRes.error);
 
-  const profile = profileRes.data as ProfileRow | null;
+  const profile = profileData as ProfileRow | null;
   const categories = (categoriesRes.data ?? []) as CategoryRow[];
   const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
   const groupIds = [
@@ -256,6 +389,8 @@ export async function fetchCloudState(
     name: profile?.display_name ?? "",
     username: profile?.username ?? null,
     upiId: profile?.upi_id ?? "",
+    venmoUsername: profile?.venmo_username ?? "",
+    cashAppTag: profile?.cash_app_tag ?? "",
     defaultCurrency: profile?.default_currency ?? "INR",
     theme:
       themeFlag === "light" || themeFlag === "dark" ? themeFlag : "system",
@@ -292,7 +427,7 @@ export async function fetchCloudState(
       supabase
         .from("settlements")
         .select(
-          "id, group_id, from_member_id, to_member_id, amount_minor, original_amount_minor, original_currency, fx_rate, method, note, settled_on, status, recorded_by_member_id, void_reason, created_at",
+          "id, group_id, from_member_id, to_member_id, amount_minor, original_amount_minor, original_currency, fx_rate, method, note, settled_on, status, source, recorded_by_member_id, void_reason, created_at",
         )
         .in("group_id", groupIds)
         .order("created_at", { ascending: false }),
@@ -333,14 +468,15 @@ export async function fetchCloudState(
           .in("expense_id", expenseIds)
       : Promise.resolve({ data: [], error: null }),
     memberUserIds.length
-      ? supabase
-          .from("profiles")
-          .select("id, display_name, upi_id, default_currency, flags")
-          .in("id", memberUserIds)
-      : Promise.resolve({ data: [], error: null }),
+      ? profileSelect(
+          (columns) =>
+            supabase.from("profiles").select(columns).in("id", memberUserIds),
+          GROUPMATE_PROFILE_COLUMNS,
+          GROUPMATE_PROFILE_COLUMNS_LEGACY,
+        )
+      : Promise.resolve([] as ProfileRow[]),
   ]);
   fail(splitsRes.error);
-  fail(profilesRes.error);
 
   const splitsByExpense = new Map<string, SplitRow[]>();
   for (const split of (splitsRes.data ?? []) as SplitRow[]) {
@@ -349,7 +485,7 @@ export async function fetchCloudState(
     splitsByExpense.set(split.expense_id, list);
   }
   const profileById = new Map(
-    ((profilesRes.data ?? []) as ProfileRow[]).map((p) => [p.id, p]),
+    ((profilesRes ?? []) as ProfileRow[]).map((p) => [p.id, p]),
   );
 
   const membersByGroup = new Map<string, Member[]>();
@@ -363,9 +499,18 @@ export async function fetchCloudState(
         memberProfile && memberProfile.display_name.trim()
           ? memberProfile.display_name
           : row.display_name,
+      // Carry the lifecycle status through: removed/left members stay
+      // for balances + history but are excluded from new-expense
+      // participants and member pickers (see isActiveMember).
+      status:
+        row.status === "active" || row.status === "left" || row.status === "removed"
+          ? row.status
+          : "removed",
       isYou: row.user_id === user.id,
       placeholder: row.user_id === null && row.status === "active",
       upiId: memberProfile?.upi_id ?? undefined,
+      venmoUsername: memberProfile?.venmo_username ?? undefined,
+      cashAppTag: memberProfile?.cash_app_tag ?? undefined,
       joinedAt: row.joined_at,
     };
     const list = membersByGroup.get(row.group_id) ?? [];
@@ -442,6 +587,11 @@ export async function fetchCloudState(
     method: row.method,
     note: row.note ?? undefined,
     date: row.settled_on,
+    status:
+      row.status === "pending" || row.status === "voided"
+        ? row.status
+        : "confirmed",
+    source: row.source === "settle_link" ? "settle_link" : "app",
     voidedAt: row.status === "voided" ? row.created_at : null,
     voidReason: row.void_reason ?? undefined,
     recordedByMemberId: row.recorded_by_member_id,
@@ -621,6 +771,43 @@ export const cloudVoidSettlement = (
   id: string,
   reason?: string,
 ) => rpc<void>(s, "void_settlement", { p_settlement_id: id, p_reason: reason ?? null });
+export const cloudConfirmSettlement = (s: SupabaseClient, id: string) =>
+  rpc<void>(s, "confirm_settlement", { p_settlement_id: id });
+export const cloudRejectSettlement = (
+  s: SupabaseClient,
+  id: string,
+  reason?: string,
+) => rpc<void>(s, "reject_settlement", { p_settlement_id: id, p_reason: reason ?? null });
+export const cloudCreateSettleLink = (
+  s: SupabaseClient,
+  groupId: string,
+  memberId: string,
+  toMemberId?: string,
+) =>
+  rpc<string>(s, "create_settle_link", {
+    p_group_id: groupId,
+    p_member_id: memberId,
+    p_to_member_id: toMemberId ?? null,
+  });
+export const cloudRevokeSettleLink = (s: SupabaseClient, linkId: string) =>
+  rpc<void>(s, "revoke_settle_link", { p_link_id: linkId });
+export interface ResplitResult {
+  resplit_count: number;
+  skipped_count: number;
+}
+export async function cloudResplitEqualExpenses(
+  s: SupabaseClient,
+  groupId: string,
+  memberId: string,
+  since: string | null,
+): Promise<ResplitResult> {
+  const rows = await rpc<ResplitResult[]>(s, "resplit_equal_expenses", {
+    p_group_id: groupId,
+    p_member_id: memberId,
+    p_since: since,
+  });
+  return rows[0] ?? { resplit_count: 0, skipped_count: 0 };
+}
 export const cloudAddPlaceholder = (s: SupabaseClient, groupId: string, name: string) =>
   rpc<string>(s, "add_placeholder_member", { p_group_id: groupId, p_display_name: name });
 export const cloudArchiveGroup = (s: SupabaseClient, groupId: string) =>
@@ -649,6 +836,8 @@ export async function cloudUpdateProfile(
   await rpc<void>(supabase, "update_profile", {
     p_display_name: patch.name ?? null,
     p_upi_id: patch.upiId ?? null,
+    p_venmo_username: patch.venmoUsername ?? null,
+    p_cash_app_tag: patch.cashAppTag ?? null,
     p_default_currency: patch.defaultCurrency ?? null,
     // flags merge server-side (p.flags || p_flags), so theme rides along.
     p_flags: patch.theme ? { theme: patch.theme } : null,
@@ -726,7 +915,7 @@ export async function importDeviceGroups(
           result.expenses += 1;
         } catch (e) {
           result.failures.push(
-            `${group.name}: expense "${expense.description}" was not imported (${e instanceof Error ? e.message : "unknown error"}).`,
+            `${group.name}: expense "${expense.description}" was not imported (${friendlyErrorMessage(e, "unknown error")}).`,
           );
         }
       }
@@ -744,7 +933,7 @@ export async function importDeviceGroups(
           result.settlements += 1;
         } catch (e) {
           result.failures.push(
-            `${group.name}: a settlement was not imported (${e instanceof Error ? e.message : "unknown error"}).`,
+            `${group.name}: a settlement was not imported (${friendlyErrorMessage(e, "unknown error")}).`,
           );
         }
       }
@@ -754,7 +943,7 @@ export async function importDeviceGroups(
       result.importedGroupIds.push(group.id);
     } catch (e) {
       result.failures.push(
-        `${group.name} was not imported (${e instanceof Error ? e.message : "unknown error"}). It stays on this device.`,
+        `${group.name} was not imported (${friendlyErrorMessage(e, "unknown error")}). It stays on this device.`,
       );
     }
   }
@@ -768,4 +957,110 @@ export async function importDeviceGroups(
  */
 export async function cloudDeleteAccount(supabase: SupabaseClient): Promise<void> {
   await rpc<void>(supabase, "delete_my_account", {});
+}
+
+// --- live FX rates -----------------------------------------------------------
+
+/**
+ * Live market rates from the `fx_rates` table (USD-based rows: quote,
+ * rate = USD→quote, rate_date). Migration 0001 gives authenticated
+ * users a SELECT policy on the table (anon has none), and the server
+ * (0002) accepts an "auto" rate only within 2% of the cross rate
+ * derived from these rows — so the client must send this rate, not a
+ * hardcoded approximation, or foreign-currency expenses are rejected.
+ *
+ * Results are cached per quote currency for the session: rates refresh
+ * at most daily server-side, and the expense sheet opens often. A
+ * missing row is cached too (no row today won't appear mid-session);
+ * a failed fetch is not cached, so the next attempt retries.
+ */
+const liveFxRateCache = new Map<string, Promise<string | null>>();
+
+/** Drop the session FX cache. Exported for tests and sign-out. */
+export function clearLiveFxRateCache(): void {
+  liveFxRateCache.clear();
+}
+
+interface FxRateRow {
+  quote: string;
+  rate?: number | string | null;
+  rate_text?: string | null;
+  rate_date: string;
+}
+
+const FX_FETCH_TIMEOUT_MS = 6000;
+
+async function fetchLatestUsdRate(
+  supabase: SupabaseClient,
+  quote: string,
+): Promise<string | null> {
+  if (quote === "USD") return "1";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FX_FETCH_TIMEOUT_MS);
+  try {
+    // Ask for rate::text so the numeric(30,14) value arrives as an
+    // exact decimal string instead of a JSON float. If the cast is
+    // ever rejected, retry with the plain column and normalise the
+    // number (still far inside the server's 2% auto tolerance).
+    const query = (columns: string) =>
+      supabase
+        .from("fx_rates")
+        .select(columns)
+        .eq("quote", quote)
+        .order("rate_date", { ascending: false })
+        .limit(1)
+        .abortSignal(controller.signal)
+        .maybeSingle();
+    let { data, error } = await query("quote, rate_text:rate::text, rate_date");
+    if (error && !controller.signal.aborted) {
+      ({ data, error } = await query("quote, rate, rate_date"));
+    }
+    if (error) throw new Error(friendlyErrorMessage(error, "Could not load the live exchange rate."));
+    const row = data as FxRateRow | null;
+    if (!row) return null;
+    return normalizeRateValue(row.rate_text ?? row.rate);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function cachedUsdRate(
+  supabase: SupabaseClient,
+  quote: string,
+): Promise<string | null> {
+  let pending = liveFxRateCache.get(quote);
+  if (!pending) {
+    pending = fetchLatestUsdRate(supabase, quote).catch((error: unknown) => {
+      // Transient failure (offline, timeout, RLS): don't cache it, so
+      // reopening the sheet retries instead of pinning the fallback.
+      liveFxRateCache.delete(quote);
+      throw error;
+    });
+    liveFxRateCache.set(quote, pending);
+  }
+  return pending;
+}
+
+/**
+ * Live cross rate `from` → `to` (1 unit of `from` = rate units of
+ * `to`) from the latest stored USD-based rows, computed exactly via
+ * fx-rates `usdCrossRate`. Resolves null when either currency has no
+ * stored row or the fetch fails — the caller then falls back to the
+ * indicative table labelled as a manual rate. Never throws.
+ */
+export async function cloudFetchLiveFxRate(
+  supabase: SupabaseClient,
+  from: string,
+  to: string,
+): Promise<string | null> {
+  if (from === to) return "1";
+  try {
+    const [usdToFrom, usdToTo] = await Promise.all([
+      cachedUsdRate(supabase, from),
+      cachedUsdRate(supabase, to),
+    ]);
+    return usdCrossRate(from, to, { [from]: usdToFrom, [to]: usdToTo });
+  } catch {
+    return null;
+  }
 }
