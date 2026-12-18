@@ -64,6 +64,28 @@ describe("computeBalances", () => {
     expect(balances.get("b")).toBe(-3000);
   });
 
+  it("pending settlements do not count until confirmed", () => {
+    const expenses = [
+      { paidBy: "b", splits: [{ memberId: "a", shareMinor: 5000 }] },
+    ];
+    const pending = computeBalances(["a", "b"], expenses, [
+      { from: "a", to: "b", amountMinor: 5000, status: "pending" },
+    ]);
+    expect(pending.get("a")).toBe(-5000);
+    expect(pending.get("b")).toBe(5000);
+    const confirmed = computeBalances(["a", "b"], expenses, [
+      { from: "a", to: "b", amountMinor: 5000, status: "confirmed" },
+    ]);
+    expect(confirmed.get("a")).toBe(0);
+    expect(confirmed.get("b")).toBe(0);
+    // Pairwise debts follow the same rule.
+    expect(
+      pairwiseDebts(expenses, [
+        { from: "a", to: "b", amountMinor: 5000, status: "pending" },
+      ]),
+    ).toEqual([{ from: "a", to: "b", amountMinor: 5000 }]);
+  });
+
   it("keeps former members with open balances in the result", () => {
     const balances = computeBalances(
       ["a"],
