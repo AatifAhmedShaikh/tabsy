@@ -16,6 +16,8 @@ import {
   Trash2,
   RotateCcw,
   LogOut,
+  Smartphone,
+  CloudUpload,
 } from "lucide-react";
 import {
   Logo,
@@ -29,6 +31,7 @@ import {
 import { TabsyProvider, useTabsy } from "@/lib/store";
 import type { Group } from "@/lib/types";
 import { formatMoney } from "@/lib/money/format";
+import { getCurrency } from "@/lib/money/currencies";
 import { validateVpa } from "@/lib/upi";
 import { GroupView } from "./group-view";
 import { CreateGroupSheet, InviteSheet } from "./create-group";
@@ -37,8 +40,16 @@ import { AddExpenseSheet } from "./add-expense";
 type View = "home" | "activity" | "you";
 
 function csvCell(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  // Formula-injection guard: spreadsheets also execute cells starting
+  // with tab/CR/space before a trigger character, and | / % lead-ins.
+  const stripped = value.replace(/^[\t\r\n ]+/, "");
+  const safe = /^[=+\-@|%]/.test(stripped) ? `'${stripped}` : value;
   return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function minorToMajor(minor: number, currency: string): string {
+  const exponent = getCurrency(currency)?.exponent ?? 2;
+  return (minor / 10 ** exponent).toFixed(exponent);
 }
 
 function Shell() {
@@ -118,13 +129,13 @@ function Shell() {
         e.description,
         e.category,
         group.members.find((m) => m.id === e.paidByMemberId)?.name ?? "",
-        (e.amountMinor / 100).toFixed(2),
+        minorToMajor(e.amountMinor, group.currency),
         group.currency,
-        (e.originalAmountMinor / 100).toFixed(2),
+        minorToMajor(e.originalAmountMinor, e.originalCurrency),
         e.originalCurrency,
         e.fxRate,
         e.splits
-          .map((s) => `${group.members.find((m) => m.id === s.memberId)?.name ?? s.memberId}: ${(s.shareMinor / 100).toFixed(2)}`)
+          .map((s) => `${group.members.find((m) => m.id === s.memberId)?.name ?? s.memberId}: ${minorToMajor(s.shareMinor, group.currency)}`)
           .join("; "),
       ]);
     }
@@ -135,16 +146,19 @@ function Shell() {
         s.note ?? "",
         s.method,
         group.members.find((m) => m.id === s.fromMemberId)?.name ?? "",
-        (s.amountMinor / 100).toFixed(2),
+        minorToMajor(s.amountMinor, group.currency),
         group.currency,
-        (s.originalAmountMinor / 100).toFixed(2),
+        minorToMajor(s.originalAmountMinor, s.originalCurrency),
         s.originalCurrency,
         s.fxRate,
         `to ${group.members.find((m) => m.id === s.toMemberId)?.name ?? ""}`,
       ]);
     }
     const csv = rows.map((r) => r.map(csvCell).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    // UTF-8 BOM so Excel reads ₹ and names correctly instead of mojibake.
+    const url = URL.createObjectURL(
+      new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }),
+    );
     const a = document.createElement("a");
     a.href = url;
     a.download = `tabsy-${group.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
@@ -168,6 +182,61 @@ function Shell() {
       <h1 className="mt-6 font-display text-[28px] font-extrabold tracking-tight lg:mt-0">
         {state.profile.name ? `Hey ${state.profile.name.split(" ")[0]}` : "Your groups"}
       </h1>
+
+      {store.mode === "device" && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+          <Smartphone size={20} strokeWidth={1.75} className="shrink-0" />
+          <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
+            <span className="font-semibold">On this device only.</span>{" "}
+            <span className="text-muted">
+              Not backed up, and friends can&rsquo;t see these groups.
+              Clearing browser data deletes them.
+            </span>
+          </p>
+          <Link
+            href="/login?next=/app"
+            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
+          >
+            Sign in to sync
+          </Link>
+        </div>
+      )}
+
+      {store.mode === "cloud" && store.pendingDeviceGroupCount > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+          <CloudUpload size={20} strokeWidth={1.75} className="shrink-0" />
+          <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
+            <span className="font-semibold">
+              {store.pendingDeviceGroupCount}{" "}
+              {store.pendingDeviceGroupCount === 1 ? "group" : "groups"} on
+              this device
+            </span>{" "}
+            <span className="text-muted">
+              from before you signed in. Import to sync and invite friends,
+              or leave them on this device only.
+            </span>
+          </p>
+          <button
+            onClick={async () => {
+              try {
+                const { groups, failures } = await store.importDevice();
+                if (groups > 0)
+                  toast.success(`Imported ${groups} ${groups === 1 ? "group" : "groups"}`, {
+                    description: "They are in your account now. The device copies stay untouched.",
+                  });
+                for (const failure of failures) toast.error("Import incomplete", { description: failure });
+              } catch (e) {
+                toast.error("Import failed", {
+                  description: e instanceof Error ? e.message : "Your device groups are untouched. Try again.",
+                });
+              }
+            }}
+            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
+          >
+            Import to my account
+          </button>
+        </div>
+      )}
 
 
       <div className="mt-5 space-y-4">
@@ -229,8 +298,8 @@ function Shell() {
             <div className="rounded-[20px] border border-dashed border-line px-5 py-5">
               <p className="font-semibold">Friends join by link</p>
               <p className="mt-1 text-sm leading-relaxed text-muted">
-                Add people by name now; share the invite link on WhatsApp and
-                their history is waiting when they arrive.
+                Add people by name now and record expenses straight away;
+                share the invite link on WhatsApp when they are ready to join.
               </p>
             </div>
           </div>
@@ -360,7 +429,9 @@ function Shell() {
           <span className="mt-1 block text-[13px] text-muted">
             {state.profile.upiId && !validateVpa(state.profile.upiId)
               ? "That does not look like a UPI ID yet. It usually looks like name@bank."
-              : "Only your groupmates see this, so they can pay you in one tap."}
+              : store.mode === "device"
+                ? "Stored on this device only, for settle-up links you open."
+                : "Only your groupmates see this, so they can pay you in one tap."}
           </span>
         </label>
 
@@ -400,7 +471,24 @@ function Shell() {
         </label>
       </div>
 
-      {store.mode === "cloud" ? (
+      {store.mode === "device" ? (
+        <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
+          <p className="min-w-[220px] flex-1 text-sm leading-relaxed">
+            <span className="font-semibold">On this device only — no account.</span>{" "}
+            <span className="text-muted">
+              Groups are stored in this browser, not backed up, and friends
+              can&rsquo;t see them. Sign in to sync, back up and invite
+              people; your device groups stay here until you import them.
+            </span>
+          </p>
+          <Link
+            href="/login?next=/app"
+            className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy"
+          >
+            Sign in to sync
+          </Link>
+        </div>
+      ) : store.mode === "cloud" ? (
         <div className="mt-8 flex flex-wrap items-center gap-3 rounded-[16px] bg-surface px-4 py-4">
           <p className="min-w-[200px] flex-1 text-sm leading-relaxed">
             <span className="font-semibold">Signed in{store.userEmail ? ` as ${store.userEmail}` : ""}.</span>{" "}
@@ -475,7 +563,8 @@ function Shell() {
           onClick={() => setDeleteOpen(true)}
           className="flex w-full items-center gap-2 rounded-[12px] px-3 py-3 text-left font-semibold text-owe hover:bg-surface"
         >
-          <Trash2 size={18} strokeWidth={1.75} /> Delete account
+          <Trash2 size={18} strokeWidth={1.75} />{" "}
+          {store.mode === "device" ? "Delete device data" : "Delete account"}
         </button>
       </div>
     </div>
@@ -640,7 +729,10 @@ function Shell() {
         onCreated={(group) => {
           setCreateOpen(false);
           openGroup(group);
-          setInviteGroup(group);
+          // Device groups can't be shared; the invite sheet would only
+          // explain that. Cloud/demo keep the share step.
+          if (store.mode !== "device") setInviteGroup(group);
+          else toast.success(`${group.name} created`, { description: "On this device only. Sign in to invite friends." });
         }}
       />
       <InviteSheet
@@ -656,13 +748,37 @@ function Shell() {
         />
       )}
 
-      <Sheet open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete account">
+      <Sheet
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title={store.mode === "device" ? "Delete device data" : "Delete account"}
+      >
         <div className="space-y-4">
           <p className="leading-relaxed text-muted">
-            Deleting removes your profile and signs you out everywhere. Expense
-            records stay in your groups under &ldquo;Deleted user&rdquo; so
-            everyone else&rsquo;s balances stay correct. Settle open balances
-            first if you can.
+            {store.mode === "device" ? (
+              <>
+                This permanently deletes every group stored on this device.
+                There is no backup and no undo. Export CSVs first if you
+                want a record.
+              </>
+            ) : store.mode === "cloud" ? (
+              <>
+                Account deletion is not self-serve yet. Email{" "}
+                <a className="font-semibold text-ink underline" href="mailto:aatifahmedsheikh@gmail.com?subject=Delete%20my%20Tabsy%20account">
+                  aatifahmedsheikh@gmail.com
+                </a>{" "}
+                from your account email and your profile will be deleted;
+                expense records stay in your groups under &ldquo;Deleted
+                user&rdquo; so everyone else&rsquo;s balances stay correct.
+                The button below only signs you out — it does not delete
+                anything.
+              </>
+            ) : (
+              <>
+                This clears the demo data stored on this device. Nothing was
+                ever uploaded.
+              </>
+            )}
           </p>
           {totalsByCurrency.map(([currency, totals]) =>
             totals.owed + totals.owe > 0 ? (
@@ -674,12 +790,21 @@ function Shell() {
           )}
           <button
             onClick={async () => {
+              if (store.mode === "device") {
+                store.deleteDeviceData();
+                setDeleteOpen(false);
+                setSelectedGroupId(null);
+                setView("home");
+                toast.success("Device data deleted");
+                router.replace("/login");
+                return;
+              }
               if (store.mode === "cloud") {
                 // No self-serve deletion endpoint yet; never fake it.
                 await store.signOut();
                 setDeleteOpen(false);
                 toast("Signed out", {
-                  description: "Account deletion is not self-serve yet — email support and we will delete it. Nothing was deleted just now.",
+                  description: "Nothing was deleted. Email aatifahmedsheikh@gmail.com to delete your account.",
                 });
                 router.replace("/login");
                 return;
@@ -688,17 +813,21 @@ function Shell() {
               setDeleteOpen(false);
               setSelectedGroupId(null);
               setView("home");
-              toast.success("Account deleted", { description: "Demo data was cleared from this device." });
+              toast.success("Demo data cleared", { description: "Seed data was reset on this device." });
             }}
             className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-owe font-semibold text-white"
           >
-            Delete my account
+            {store.mode === "cloud"
+              ? "Sign out"
+              : store.mode === "device"
+                ? "Delete everything on this device"
+                : "Clear demo data"}
           </button>
           <button
             onClick={() => setDeleteOpen(false)}
             className="flex h-12 w-full items-center justify-center font-semibold"
           >
-            Keep my account
+            {store.mode === "device" ? "Keep my groups" : "Keep my account"}
           </button>
         </div>
       </Sheet>
