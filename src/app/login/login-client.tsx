@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Smartphone } from "lucide-react";
 import { Logo } from "@/components/primitives";
 import { AuthForm } from "@/components/app/auth-form";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
+import { enterDeviceMode } from "@/lib/device";
 
 /**
  * Dedicated sign-in page. Already signed in → straight to `nextPath`
@@ -79,6 +80,25 @@ export function LoginClient({
         ) : (
           <AuthForm nextPath={nextPath} onSignedIn={() => router.replace(nextPath)} />
         )}
+      </div>
+
+      <div className="mt-8 border-t border-line pt-6">
+        <button
+          type="button"
+          onClick={() => {
+            enterDeviceMode();
+            router.replace("/app");
+          }}
+          className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink font-semibold transition active:translate-y-px"
+        >
+          <Smartphone size={19} strokeWidth={1.75} />
+          Continue on this device
+        </button>
+        <p className="mt-2.5 text-center text-sm leading-relaxed text-muted">
+          No account. Your groups stay only in this browser — not backed
+          up, and friends can&rsquo;t see them. Sign in later to sync and
+          invite people.
+        </p>
       </div>
 
       <p className="mt-8 text-center text-sm text-muted">

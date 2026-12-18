@@ -20,7 +20,9 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self'",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://open.er-api.com",
+      // Pinned to the one Supabase project; the browser never calls a
+      // third-party FX API (rates come from our own database).
+      "connect-src 'self' https://phgexqighmelphhwfbqx.supabase.co wss://phgexqighmelphhwfbqx.supabase.co",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -38,7 +40,15 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    return [
+      { source: "/(.*)", headers: securityHeaders },
+      {
+        // Invite tokens sit in the URL path; never leak them via Referer
+        // to anything the join page links to.
+        source: "/join/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
+    ];
   },
 };
 

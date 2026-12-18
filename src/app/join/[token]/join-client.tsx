@@ -39,12 +39,13 @@ export function JoinClient({
   demo,
 }: {
   token: string;
-  demo: DemoPreview;
+  /** Query-string preview, unconfigured dev builds only; null in production. */
+  demo: DemoPreview | null;
 }) {
   const router = useRouter();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "invalid" | "demo">(
-    isSupabaseConfigured ? "loading" : "demo",
+    isSupabaseConfigured ? "loading" : demo ? "demo" : "invalid",
   );
   const [signedIn, setSignedIn] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -98,15 +99,23 @@ export function JoinClient({
     }
   }
 
-  const groupName =
-    status === "ready" && preview ? preview.group_name : demo.groupName;
-  const emoji = status === "ready" && preview ? preview.group_emoji : demo.emoji;
-  const color =
-    status === "ready" && preview ? hexFromColorKey(preview.group_color) : demo.color;
-  const memberCount =
-    status === "ready" && preview ? preview.member_count : demo.memberCount;
-  const inviter =
-    status === "ready" && preview ? preview.inviter_name : demo.inviter;
+  const shown =
+    status === "ready" && preview
+      ? {
+          groupName: preview.group_name,
+          emoji: preview.group_emoji,
+          color: hexFromColorKey(preview.group_color),
+          memberCount: preview.member_count,
+          inviter: preview.inviter_name as string | undefined,
+        }
+      : status === "demo" && demo
+        ? demo
+        : null;
+  const groupName = shown?.groupName ?? "";
+  const emoji = shown?.emoji ?? "";
+  const color = shown?.color ?? "#FFB400";
+  const memberCount = shown?.memberCount ?? 0;
+  const inviter = shown?.inviter;
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[520px] flex-col px-5 py-8">
@@ -183,6 +192,11 @@ export function JoinClient({
             >
               Sign in to join {groupName}
             </Link>
+          )}
+          {status === "ready" && (
+            <p className="mt-3 text-center text-sm text-muted">
+              Invite links expire 7 days after they are created.
+            </p>
           )}
           <p className="mt-3 text-center text-sm text-muted">
             By continuing you agree to the{" "}

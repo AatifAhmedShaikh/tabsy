@@ -59,7 +59,7 @@ no Supabase keys (clearly labelled dev demo); it is never uploaded.
 - [Supabase](https://supabase.com) — Auth (Google OAuth + email OTP),
   Postgres, Row Level Security
 - Zod for validation, Vitest + fast-check for tests, Playwright for E2E
-- Deployed on Vercel (functions in `bom1`), database in Supabase `ap-south-1`
+- Deployed on Vercel (functions in `bom1`), database in Supabase `eu-west-1` (Ireland)
 
 Two design decisions shape the codebase:
 

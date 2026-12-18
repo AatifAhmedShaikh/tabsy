@@ -7,6 +7,24 @@ release ships.
 
 ## [Unreleased]
 
+### Added
+
+- Device-only entry: "Continue on this device" on `/login` starts the
+  user's own empty groups stored only in this browser (separate storage
+  key, never seed data), labelled not backed up and invisible to
+  friends. Full local functionality; invite links explain they need an
+  account instead of faking one; signing in keeps device groups intact
+  and offers one-tap import into the account; UPI pay works to a valid
+  ID the user entered.
+
+### Security
+
+- Join page renders only `get_invitation_preview` data in configured
+  builds (query-string preview text is dev-only), `Referrer-Policy:
+  no-referrer` on `/join/*`, WhatsApp nudges no longer carry the group
+  UUID, and CSP `connect-src` is pinned to the Supabase project with
+  the third-party FX host removed.
+
 ### Changed
 
 - Restructured into four pages: `/` landing (what it is, the problem, how

@@ -46,3 +46,5 @@ next-env.d.ts
 /public/icon-512.png
 /public/icon-maskable-512.png
 /public/apple-touch-icon.png
+
+/public/favicon.ico

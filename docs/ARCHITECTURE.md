@@ -2,7 +2,7 @@
 
 Next.js (App Router) + TypeScript + Tailwind on Vercel, Supabase
 for Auth, Postgres and Row Level Security. Deployed from GitHub; functions
-run in `bom1` (Mumbai), database in `ap-south-1`.
+run in `bom1` (Mumbai), database in `eu-west-1` (Ireland).
 
 ## Shape of the system
 

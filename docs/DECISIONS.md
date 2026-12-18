@@ -177,3 +177,25 @@ win over features (6), which win over design (8) and growth loops (6.12).
     states while the session resolves. Email sign-in copy covers both
     link and code because the default Supabase template may send either;
     the link returns via `/auth/callback` to the same `next` path.
+11. **Device-only mode; CSP pinned, nonce deferred.** "Continue on this
+    device" is a third mode beside cloud and demo: the user's own empty
+    start (never seed data) under its own localStorage key
+    (`tabsy-device-state-v1`) plus a persisted choice flag, fully
+    functional locally, labelled not-backed-up/friends-can't-see-it.
+    Invite links are not minted in device mode — the sheet explains
+    invites need an account instead of faking a link. Signing in leaves
+    device data untouched; the app offers one-tap import (groups,
+    placeholders, expenses, settlements replayed through the RPCs,
+    imported group ids remembered so retries can't duplicate) and
+    signing out restores the device groups. Cloud data is never written
+    to device storage. UPI pay links work in device mode only to a valid
+    VPA the user typed in. Leak fixes in the same pass: configured
+    builds render only `get_invitation_preview` data on `/join/*`
+    (query-string preview is dev-only, closing the phishing canvas),
+    `Referrer-Policy: no-referrer` on `/join/*`, WhatsApp nudges link
+    `/app` without the group UUID, and CSP `connect-src` is pinned to
+    the one Supabase project (third-party FX host removed; rates come
+    from our database). Nonce-based CSP to drop script `'unsafe-inline'`
+    is deferred: it needs per-request nonces through the proxy plus
+    verification that Next hydration, the OG route and static pages all
+    still work — worth doing, not worth rushing alongside mode changes.

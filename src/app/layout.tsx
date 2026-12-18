@@ -17,7 +17,7 @@ const figtree = Figtree({
   display: "swap",
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tabsy.vercel.app";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tabsy-rouge.vercel.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -28,6 +28,13 @@ export const metadata: Metadata = {
   description:
     "Tabsy keeps shared expenses straight for friend groups and flatmates in India. Add an expense in seconds, see who owes whom, and settle over UPI.",
   applicationName: "Tabsy",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32", type: "image/x-icon" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   appleWebApp: { capable: true, title: "Tabsy", statusBarStyle: "default" },
   openGraph: {
     title: "Tabsy — Split the spend. Keep the friendship.",
