@@ -314,8 +314,16 @@ export function TabsyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const theme = state.profile.theme;
     const root = document.documentElement;
-    if (theme === "system") root.removeAttribute("data-theme");
-    else root.setAttribute("data-theme", theme);
+    if (theme === "system") {
+      // A quick header toggle choice outranks the system preference.
+      let quick: string | null = null;
+      try { quick = localStorage.getItem("tabsy-theme"); } catch { /* ignore */ }
+      if (quick === "dark" || quick === "light") root.setAttribute("data-theme", quick);
+      else root.removeAttribute("data-theme");
+    } else {
+      root.setAttribute("data-theme", theme);
+      try { localStorage.setItem("tabsy-theme", theme); } catch { /* ignore */ }
+    }
   }, [state.profile.theme]);
 
   const pushActivity = useCallback(
