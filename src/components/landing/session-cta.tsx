@@ -42,7 +42,8 @@ export function SessionCta() {
     return (
       <Link
         href="/app"
-        className="inline-flex h-11 max-w-[46vw] items-center truncate rounded-full px-4 font-semibold text-ink"
+        title={`Continue as ${name}`}
+        className="inline-flex h-11 min-w-0 max-w-[38vw] items-center truncate whitespace-nowrap rounded-full px-2.5 text-[15px] font-semibold text-ink sm:max-w-none sm:px-4 sm:text-base"
       >
         Continue as {name}
       </Link>
@@ -51,7 +52,7 @@ export function SessionCta() {
   return (
     <Link
       href="/login"
-      className="inline-flex h-11 items-center rounded-full px-4 font-medium text-ink"
+      className="inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-[15px] font-medium text-ink sm:px-4 sm:text-base"
     >
       Sign in
     </Link>
