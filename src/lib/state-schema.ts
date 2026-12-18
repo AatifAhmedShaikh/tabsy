@@ -18,6 +18,8 @@ const memberSchema = z.object({
   isYou: z.boolean().optional(),
   placeholder: z.boolean().optional(),
   upiId: z.string().max(100).optional(),
+  venmoUsername: z.string().max(20).optional(),
+  cashAppTag: z.string().max(24).optional(),
   joinedAt: z.string(),
 });
 
@@ -73,9 +75,11 @@ const settlementSchema = z.object({
   originalAmountMinor: minor,
   originalCurrency: z.string().regex(/^[A-Z]{3}$/),
   fxRate: z.string().max(40),
-  method: z.enum(["upi", "cash", "bank", "other"]),
+  method: z.enum(["upi", "venmo", "cashapp", "cash", "bank", "other"]),
   note: text.optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  status: z.enum(["pending", "confirmed", "voided"]).optional(),
+  source: z.enum(["app", "settle_link"]).optional(),
   voidedAt: z.string().nullable().optional(),
   voidReason: text.optional(),
   recordedByMemberId: z.string().min(1),
@@ -91,6 +95,10 @@ export const tabsyStateSchema = z.object({
       .nullable()
       .optional(),
     upiId: z.string().max(100),
+    // Optional so state stored before these handles existed still parses;
+    // parseStoredState fills the defaults.
+    venmoUsername: z.string().max(20).optional(),
+    cashAppTag: z.string().max(24).optional(),
     defaultCurrency: z.string().regex(/^[A-Z]{3}$/),
     theme: z.enum(["system", "light", "dark"]),
   }),
@@ -130,10 +138,22 @@ export function parseStoredState(raw: string): TabsyState | null {
     return null;
   }
   const envelope = storedSchema.safeParse(parsed);
-  if (envelope.success) return envelope.data.state as TabsyState;
+  if (envelope.success) return withProfileDefaults(envelope.data.state as TabsyState);
   const legacy = tabsyStateSchema.safeParse(parsed);
-  if (legacy.success) return legacy.data as TabsyState;
+  if (legacy.success) return withProfileDefaults(legacy.data as TabsyState);
   return null;
+}
+
+/** Fill profile fields added after older payloads were stored. */
+function withProfileDefaults(state: TabsyState): TabsyState {
+  return {
+    ...state,
+    profile: {
+      ...state.profile,
+      venmoUsername: state.profile.venmoUsername ?? "",
+      cashAppTag: state.profile.cashAppTag ?? "",
+    },
+  };
 }
 
 export function serializeState(state: TabsyState): string {
