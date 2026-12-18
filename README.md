@@ -11,6 +11,52 @@ money, and it never claims a payment succeeded. When you tap "Pay via UPI",
 Tabsy opens your UPI app with the amount filled in; afterwards it asks whether
 you paid, and you confirm.
 
+## Screenshots
+
+![Tabsy landing page — "Split the spend. Keep the friendship." with a live interactive demo phone showing the Flat 402 group](docs/screenshots/landing.png)
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/home.png" alt="Tabsy home: you're owed ₹13,757.25, you owe ₹1,361.69, a WhatsApp reminder nudge for Meera, and groups Flat 402, Goa Trip and Dubai weekend" width="100%">
+      <br><strong>Home</strong><br>Where you stand, across every group
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/goa-group.png" alt="Goa Trip group with six members: dinner at Thalassa, feni and mixers, a UPI settlement to Aman, breakfast at Artjuna" width="100%">
+      <br><strong>A trip group</strong><br>Expenses as they happen
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/add-expense.png" alt="Adding an expense: ₹850 for sunset cruise tickets, Fun category, paid by you and split equally among six" width="100%">
+      <br><strong>Add expense</strong><br>Amount, description, done
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/balances.png" alt="Goa Trip balances in plain words: Aman is owed ₹15,563.31, Riya, Kabir and Meera each owe their share" width="100%">
+      <br><strong>Balances</strong><br>Plain words, no spreadsheet
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/settle-plan.png" alt="Simplest way to settle: Sana, Meera, Kabir, Riya and you each pay Aman, with a Settle button for your ₹606.69" width="100%">
+      <br><strong>Settle up</strong><br>Fewest payments, over UPI
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/people.png" alt="People tab: Meera owes you ₹7,928.66 across two groups, Riya owes you, you owe Aman and Zoya; Sana and Farhan are not on Tabsy yet" width="100%">
+      <br><strong>People</strong><br>Totals per person, contacts synced
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/activity.png" alt="Activity feed across groups: chai and snacks, a Blinkit order, dinner at Thalassa, BigBasket groceries, a UPI payment to Aman" width="100%">
+      <br><strong>Activity</strong><br>Every change, on the record
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/home-dark.png" alt="Tabsy home in dark mode with the same groups and balances" width="100%">
+      <br><strong>Dark mode</strong><br>Same books, after hours
+    </td>
+  </tr>
+</table>
+
+Screenshots use the built-in demo data (a flat, a Goa trip, a Dubai
+weekend) so no real person's expenses are shown.
+
 ## What it does
 
 - **Groups with their own colour.** A Goa trip, a flat, a dinner crew — each
