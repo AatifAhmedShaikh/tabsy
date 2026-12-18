@@ -63,7 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             preference applies via CSS when no stored choice exists. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var keys=["tabsy-device-state-v1","tabsy-state-v1"];for(var i=0;i<keys.length;i++){var raw=localStorage.getItem(keys[i]);if(!raw)continue;var parsed=JSON.parse(raw);var state=parsed&&parsed.state?parsed.state:parsed;var theme=state&&state.profile&&state.profile.theme;if(theme==="dark"||theme==="light"){document.documentElement.setAttribute("data-theme",theme);break}}}catch(e){}})()`,
+            __html: `(function(){try{var quick=localStorage.getItem("tabsy-theme");if(quick==="dark"||quick==="light"){document.documentElement.setAttribute("data-theme",quick);return}var keys=["tabsy-device-state-v1","tabsy-state-v1"];for(var i=0;i<keys.length;i++){var raw=localStorage.getItem(keys[i]);if(!raw)continue;var parsed=JSON.parse(raw);var state=parsed&&parsed.state?parsed.state:parsed;var theme=state&&state.profile&&state.profile.theme;if(theme==="dark"||theme==="light"){document.documentElement.setAttribute("data-theme",theme);break}}}catch(e){}})()`,
           }}
         />
         {children}

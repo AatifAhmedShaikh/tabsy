@@ -1,44 +1,64 @@
 @import "tailwindcss";
 
+/*
+ * Tabsy tokens. Light is warm paper with ink text; dark is layered navy
+ * (page < card < sheet, inputs inset) — never pure black. Contrast ratios
+ * for the pairs that matter are recorded in docs/DESIGN.md.
+ */
 :root {
   --ink: #14213d;
-  --page: #f3f4f7;
-  --surface: #ffffff;
-  --surface-2: #eceef3;
-  --line: #dde1e8;
-  --muted: #5b6478;
+  --page: #f6f1e8;
+  --surface: #fffdf8;
+  --surface-2: #efe8da;
+  --sheet: #fffdf8;
+  --input: #ffffff;
+  --line: #e0d7c4;
+  --line-strong: #c9bda1;
+  --muted: #4e576b;
   --mango: #ffb400;
-  --owed: #12794f;
-  --owe: #c2371f;
+  --owed: #0f6e47;
+  --owe: #b93318;
+  --focus: #14213d;
   --shadow-sheet: 0 24px 64px -16px rgba(20, 33, 61, 0.28);
+  --shadow-card: 0 1px 2px rgba(20, 33, 61, 0.05), 0 8px 24px -16px rgba(20, 33, 61, 0.18);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ink: #eef1f7;
-    --page: #0f1420;
-    --surface: #171e2e;
-    --surface-2: #1f2940;
-    --line: #2a3347;
-    --muted: #9aa3b8;
+    --ink: #f2f4fa;
+    --page: #0c1120;
+    --surface: #172033;
+    --surface-2: #232f49;
+    --sheet: #1c2740;
+    --input: #111a2c;
+    --line: #2c3a57;
+    --line-strong: #43557c;
+    --muted: #aeb7ca;
     --owed: #4fd08f;
     --owe: #ff8a75;
-    --shadow-sheet: 0 24px 64px -16px rgba(0, 0, 0, 0.6);
+    --focus: #ffb400;
+    --shadow-sheet: 0 24px 64px -16px rgba(0, 0, 0, 0.65);
+    --shadow-card: none;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --ink: #eef1f7;
-  --page: #0f1420;
-  --surface: #171e2e;
-  --surface-2: #1f2940;
-  --line: #2a3347;
-  --muted: #9aa3b8;
+  --ink: #f2f4fa;
+  --page: #0c1120;
+  --surface: #172033;
+  --surface-2: #232f49;
+  --sheet: #1c2740;
+  --input: #111a2c;
+  --line: #2c3a57;
+  --line-strong: #43557c;
+  --muted: #aeb7ca;
   --owed: #4fd08f;
   --owe: #ff8a75;
-  --shadow-sheet: 0 24px 64px -16px rgba(0, 0, 0, 0.6);
+  --focus: #ffb400;
+  --shadow-sheet: 0 24px 64px -16px rgba(0, 0, 0, 0.65);
+  --shadow-card: none;
   color-scheme: dark;
 }
 
@@ -47,7 +67,10 @@
   --color-page: var(--page);
   --color-surface: var(--surface);
   --color-surface2: var(--surface-2);
+  --color-sheet: var(--sheet);
+  --color-input: var(--input);
   --color-line: var(--line);
+  --color-linestrong: var(--line-strong);
   --color-muted: var(--muted);
   --color-mango: var(--mango);
   --color-owed: var(--owed);
@@ -65,6 +88,20 @@ body {
   font-family: var(--font-figtree), system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.45;
+  transition: background-color 240ms ease, color 240ms ease;
+}
+
+/* Smooth theme flips without animating layout: colour-bearing properties
+   only, and only once the user has interacted (class set by the toggle),
+   so first paint and route changes never fade. */
+html.theme-anim body,
+html.theme-anim body *:not(svg):not(path) {
+  transition:
+    background-color 240ms ease,
+    border-color 240ms ease,
+    color 240ms ease,
+    fill 240ms ease,
+    stroke 240ms ease !important;
 }
 
 .amount {
@@ -76,12 +113,35 @@ body {
 .tnum { font-variant-numeric: tabular-nums lining-nums; }
 
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2.5px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 input, select, textarea { font-size: 16px; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+
+/* Card separation: soft shadow on paper, quiet border in dark. */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+}
+
+/* Sonner toasts follow the theme tokens in both modes. */
+[data-sonner-toast] {
+  background: var(--sheet) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-strong) !important;
+  box-shadow: var(--shadow-sheet) !important;
+  border-radius: 16px !important;
+}
+[data-sonner-toast] [data-description] { color: var(--muted) !important; }
+[data-sonner-toast] [data-button] {
+  background: var(--mango) !important;
+  color: #14213d !important;
+  font-weight: 600;
+}
 
 @keyframes sheet-in {
   from { transform: translateY(24px); opacity: 0.6; }

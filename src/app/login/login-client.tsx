@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Smartphone } from "lucide-react";
 import { Logo } from "@/components/primitives";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { AuthForm } from "@/components/app/auth-form";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
@@ -86,12 +87,15 @@ export function LoginClient({
         <Link href="/" aria-label="Tabsy home">
           <Logo size={28} />
         </Link>
-        <Link
-          href="/"
-          className="inline-flex h-11 items-center gap-1.5 rounded-full px-3 font-medium text-muted"
-        >
-          <ArrowLeft size={17} strokeWidth={1.75} /> Back
-        </Link>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Link
+            href="/"
+            className="inline-flex h-11 items-center gap-1.5 rounded-full px-3 font-medium text-muted transition hover:text-ink"
+          >
+            <ArrowLeft size={17} strokeWidth={1.75} /> Back
+          </Link>
+        </div>
       </div>
 
       <div className="relative mx-auto my-auto w-full max-w-[520px] py-10 lg:rounded-[28px] lg:border lg:border-line lg:bg-surface lg:p-10 lg:shadow-[var(--shadow-sheet)]">

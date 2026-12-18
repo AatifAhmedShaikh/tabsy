@@ -6,6 +6,7 @@ import { ExpenseTicker } from "@/components/landing/ticker";
 import { CurrencyWidget, SettleWidget, SplitWidget } from "@/components/landing/widgets";
 import { StickyCta } from "@/components/landing/sticky-cta";
 import { SessionCta } from "@/components/landing/session-cta";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const PROBLEMS = [
   {
@@ -69,6 +70,7 @@ export default function LandingPage() {
           >
             Try the demo
           </a>
+          <ThemeToggle />
           <SessionCta />
           <Link
             href="/login?next=/app%3Fnew%3D1"
@@ -208,7 +210,7 @@ export default function LandingPage() {
                 <h4 className="text-[17px] font-semibold leading-snug">{fact.title}</h4>
                 <p
                   className={`mt-1.5 leading-relaxed ${
-                    index === 0 ? "text-white/75" : "text-navy/75"
+                    index === 0 ? "text-white/75" : "text-navy/85"
                   }`}
                 >
                   {fact.body}
@@ -262,7 +264,7 @@ export default function LandingPage() {
             <h2 className="max-w-[20ch] font-display text-[32px] font-extrabold leading-tight tracking-tight sm:text-[40px]">
               Your next group expense takes ten seconds.
             </h2>
-            <p className="mt-3 max-w-[52ch] text-[17px] leading-relaxed text-navy/75">
+            <p className="mt-3 max-w-[52ch] text-[17px] leading-relaxed text-navy/85">
               Name the group, share the link on WhatsApp, add the first
               expense. That is the whole setup.
             </p>

@@ -157,7 +157,7 @@ export function JoinClient({
                 ? `${inviter} invited you to ${groupName}`
                 : `You're invited to ${groupName}`}
             </h1>
-            <p className="mt-2 font-medium text-navy/70">
+            <p className="mt-2 font-medium text-navy/85">
               {memberCount} {memberCount === 1 ? "member" : "members"} splitting
               expenses together
             </p>

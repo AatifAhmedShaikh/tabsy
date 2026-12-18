@@ -29,7 +29,7 @@ export default function DesignPage() {
         {GROUP_COLORS.map((c) => (
           <div key={c.value} className="rounded-[16px] px-4 py-5 text-navy" style={{ background: c.value }}>
             <p className="font-semibold">{c.name}</p>
-            <p className="text-[13px] text-navy/70">{c.value}</p>
+            <p className="text-[13px] text-navy/85">{c.value}</p>
           </div>
         ))}
       </div>

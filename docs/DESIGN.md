@@ -35,13 +35,17 @@ never lorem ipsum, never round placeholder numbers.
 | Token | Value | Use |
 |---|---|---|
 | Ink | `#14213D` | Text, deep navy. Also text on Mango and on every group colour. |
-| Page | `#F3F4F7` | App background |
-| Surface | `#FFFFFF` | Sheets, dialogs, group tiles |
-| Line | `#DDE1E8` | 1px dividers and borders |
-| Muted | `#5B6478` | Secondary text |
+| Page | `#F6F1E8` | Warm paper app background |
+| Surface | `#FFFDF8` | Cards, group tiles |
+| Surface 2 | `#EFE8DA` | Inset fills, segmented tracks |
+| Sheet | `#FFFDF8` | Sheets and dialogs |
+| Input | `#FFFFFF` | Text fields (brightest layer, strong border) |
+| Line | `#E0D7C4` | 1px dividers and card borders |
+| Line strong | `#C9BDA1` | Input and chip borders |
+| Muted | `#4E576B` | Secondary text and placeholders (never faded further) |
 | Mango | `#FFB400` | Brand and primary actions, always with Ink text. Never used as text or an icon colour on light surfaces — it fails contrast there. |
-| Owed | `#12794F` | "You are owed" amounts and markers |
-| Owe | `#C2371F` | "You owe" amounts, destructive actions |
+| Owed | `#0F6E47` | "You are owed" amounts and markers |
+| Owe | `#B93318` | "You owe" amounts, destructive actions |
 
 ### Group colours
 
@@ -66,16 +70,32 @@ Ink text. Follows the system setting, with a manual override in You.
 
 | Token | Value |
 |---|---|
-| Page | `#0F1420` |
-| Surface | `#171E2E` |
-| Line | `#2A3347` |
-| Text | `#EEF1F7` |
-| Muted | `#9AA3B8` |
+| Page | `#0C1120` |
+| Surface | `#172033` |
+| Surface 2 | `#232F49` |
+| Sheet | `#1C2740` |
+| Input | `#111A2C` (inset, below sheet) |
+| Line | `#2C3A57` |
+| Line strong | `#43557C` |
+| Text | `#F2F4FA` |
+| Muted | `#AEB7CA` |
 | Owed | `#4FD08F` |
 | Owe | `#FF8A75` |
 
+Dark layers visibly: page < card < sheet, inputs inset darker with a strong
+border; cards separate by border, not shadow. A quick toggle in the landing,
+login and app headers flips light/dark (persisted, honoured before first
+paint); the You tab keeps System/Light/Dark.
+
 Every pairing is checked for WCAG AA: 4.5:1 for body text, 3:1 for large
-text and UI components. No grey text on tinted fills below AA.
+text and UI components. No grey text on tinted fills below AA. Measured
+ratios (18 Dec 2026 polish): Ink/Page 14.2 light, 17.1 dark; Muted/Page
+6.4 light, 9.3 dark; Muted/Surface 7.1 light, 8.1 dark; placeholder/Input
+7.2 light, 8.6 dark; Owed/Surface 6.2 light, 8.3 dark; Owe/Surface 5.8
+light, 7.1 dark; Ink/Mango 9.0. Secondary text on group colours is Ink at
+85% (worst case Chilli 4.69:1); full Ink on group colours is 5.7:1 or
+better. Faded muted placeholders and Ink-at-70% on colour are banned —
+both failed AA.
 
 ### Type
 
@@ -333,7 +353,7 @@ instead — and the "would this look the same for any expense app?" check.
   text. Mango + deep navy + per-group colour blocks is specific to this
   product, not a template palette.
 - **Near-black background with a single neon accent.** No. Dark mode is a
-  deep navy (`#0F1420`) with the same group colours and money colours.
+  deep navy (`#0C1120`) with the same group colours and money colours.
 - **Purple/indigo gradients, gradient text, glassmorphism, glow.** None.
   Flat colour fields only. Phalsa exists as a group colour, never as a
   gradient.

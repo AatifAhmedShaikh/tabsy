@@ -7,6 +7,14 @@ release ships.
 
 ## [Unreleased]
 
+### Changed
+
+- Light/dark UI polish: warm-paper light theme, layered navy dark theme
+  (page < card < sheet, inset inputs), AA contrast fixes (secondary text
+  on group colours, placeholders, muted text), quick theme toggle in
+  landing/login/app headers, 44px touch targets, themed toasts, and the
+  bottom-nav centre button now sits dead centre.
+
 ### Removed
 
 - Google sign-in. Entry is email link/code or "Continue on this device"
