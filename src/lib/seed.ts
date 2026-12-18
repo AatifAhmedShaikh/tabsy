@@ -114,6 +114,8 @@ export function seedState(): TabsyState {
     equalExpense(flat.id, "Wi-Fi recharge", "Utilities", 99900, "kabir", flatAll, 4),
     equalExpense(flat.id, "Electricity bill", "Utilities", 126000, "meera", flatAll, 6),
     equalExpense(flat.id, "Chai and snacks", "Food", 34000, "you", flatAll, 0),
+    equalExpense(flat.id, "Blinkit — milk, eggs, bread", "Groceries", 61200, "meera", flatAll, 1),
+    equalExpense(flat.id, "Water cans x4", "Utilities", 24000, "you", flatAll, 3),
     equalExpense(flat.id, "Cook's salary", "Other", 600000, "riya", flatAll, 8),
 
     equalExpense(goa.id, "Villa in Assagao, 2 nights", "Stay", 1850000, "aman", goaAll, 5),
@@ -121,6 +123,9 @@ export function seedState(): TabsyState {
     equalExpense(goa.id, "Scooter rental, 2 days", "Travel", 180000, "you", goaAll, 4),
     equalExpense(goa.id, "Cab from the airport", "Travel", 62000, "kabir", goaAll, 5),
     equalExpense(goa.id, "Breakfast at Artjuna", "Food", 147000, "meera", goaAll, 3),
+    equalExpense(goa.id, "Scooty petrol", "Travel", 90000, "kabir", goaAll, 3),
+    equalExpense(goa.id, "Dinner at Thalassa", "Food", 365000, "aman", goaAll, 2),
+    equalExpense(goa.id, "Feni and mixers", "Food", 118000, "you", goaAll, 2),
 
     // AED 200 dinner converted at 22.65 → ₹4,530
     {
@@ -178,6 +183,10 @@ export function seedState(): TabsyState {
     settlements,
     activity: [
       { id: id("act"), groupId: flat.id, kind: "expense", text: "You added Chai and snacks", detail: "₹340, split equally among 4", createdAt: isoDaysAgo(0, 17) },
+      { id: id("act"), groupId: flat.id, kind: "expense", text: "Meera added Blinkit — milk, eggs, bread", detail: "₹612, split equally among 4", createdAt: isoDaysAgo(1, 8) },
+      { id: id("act"), groupId: goa.id, kind: "expense", text: "Aman added Dinner at Thalassa", detail: "₹3,650, split equally among 6", createdAt: isoDaysAgo(2, 21) },
+      { id: id("act"), groupId: goa.id, kind: "expense", text: "You added Feni and mixers", detail: "₹1,180, split equally among 6", createdAt: isoDaysAgo(2, 18) },
+      { id: id("act"), groupId: goa.id, kind: "expense", text: "Kabir added Scooty petrol", detail: "₹900, split equally among 6", createdAt: isoDaysAgo(3, 16) },
       { id: id("act"), groupId: flat.id, kind: "expense", text: "Riya added Groceries from BigBasket", detail: "₹1,840, split equally among 4", createdAt: isoDaysAgo(2, 19) },
       { id: id("act"), groupId: goa.id, kind: "settlement", text: "You paid Aman ₹1,500", detail: "UPI", createdAt: isoDaysAgo(2, 15) },
       { id: id("act"), groupId: goa.id, kind: "expense", text: "Meera added Breakfast at Artjuna", detail: "₹1,470, split equally among 6", createdAt: isoDaysAgo(3, 11) },
