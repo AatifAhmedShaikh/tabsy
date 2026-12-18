@@ -1,4 +1,4 @@
-import { Logo } from "@/components/primitives";
+import { Logo, PrimaryButton } from "@/components/primitives";
 
 /** First-paint skeleton for /app: same silhouette as the home screen. */
 export function AppSkeleton({ label = "Opening your groups…" }: { label?: string }) {
@@ -44,6 +44,46 @@ export function AppSkeleton({ label = "Opening your groups…" }: { label?: stri
           {[0, 1, 2, 3, 4].map((i) => (
             <div key={i} className="h-6 w-6 rounded-full bg-surface2 motion-safe:animate-pulse" />
           ))}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/**
+ * Full-screen load failure (session check or first cloud load). Distinct
+ * from both the skeleton and the first-run empty state: nothing loaded,
+ * here is why in plain words, and a retry that actually re-runs the load.
+ */
+export function AppLoadError({
+  title,
+  message,
+  onRetry,
+  retrying = false,
+}: {
+  title: string;
+  message: string;
+  onRetry: () => void;
+  retrying?: boolean;
+}) {
+  return (
+    <main className="min-h-dvh">
+      <div className="mx-auto w-full max-w-[760px] px-5 pb-28 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-7 lg:pt-10">
+        <div className="lg:hidden">
+          <Logo size={28} />
+        </div>
+        <div className="mt-10 card rounded-[20px] px-5 py-6" role="alert">
+          <p className="font-display text-[22px] font-bold">{title}</p>
+          <p className="mt-1.5 max-w-[52ch] leading-relaxed text-muted">{message}</p>
+          <p className="mt-1.5 max-w-[52ch] leading-relaxed text-muted">
+            Your groups are safe in your account — this is only about
+            loading them on this device.
+          </p>
+          <div className="mt-5">
+            <PrimaryButton onClick={onRetry} disabled={retrying}>
+              {retrying ? "Trying again…" : "Try again"}
+            </PrimaryButton>
+          </div>
         </div>
       </div>
     </main>
