@@ -54,6 +54,42 @@ export function isReservedUsername(raw: string): boolean {
   return RESERVED_USERNAMES.has(normalizeUsername(raw));
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Normalise an email typed into a form: trim, drop any leading @s (people
+ * paste handles like "@you@example.com"), lowercase. Null if what remains
+ * is not a plausible email address.
+ */
+export function normalizeEmail(raw: string): string | null {
+  const email = raw.trim().replace(/^@+/, "").toLowerCase();
+  return EMAIL_PATTERN.test(email) ? email : null;
+}
+
+export type LoginIdentifier =
+  | { kind: "email"; email: string }
+  | { kind: "username"; username: string };
+
+/**
+ * Parse the "username or email" field used at log in and password reset.
+ * Leading @s are stripped BEFORE deciding email vs username, so "@aatif"
+ * is the username aatif — not a malformed email — and "@you@example.com"
+ * is that email. Null when the input is neither a valid email nor a
+ * well-formed username; callers show the generic credential error.
+ */
+export function parseLoginIdentifier(raw: string): LoginIdentifier | null {
+  const stripped = raw.trim().replace(/^@+/, "");
+  if (!stripped) return null;
+  if (stripped.includes("@")) {
+    const email = normalizeEmail(stripped);
+    return email ? { kind: "email", email } : null;
+  }
+  const username = normalizeUsername(stripped);
+  return USERNAME_PATTERN.test(username)
+    ? { kind: "username", username }
+    : null;
+}
+
 /**
  * Human-readable problem with a proposed username, or null if it is
  * well-formed and not reserved. Availability (already taken) needs the
