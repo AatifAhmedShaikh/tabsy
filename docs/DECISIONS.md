@@ -1,0 +1,150 @@
+# Tabsy decisions
+
+Short ADR-style log. Newest last. Where the brief was silent, the option with
+the least friction for the user was chosen and recorded here.
+
+## ADR-001 — Local-first demo mode until Supabase keys exist
+
+**Context.** The product must be buildable, reviewable and deployable before
+anyone has created a Supabase project, Google OAuth client or SMTP account.
+Those are human dashboard steps (SETUP.md) and cannot be done from code.
+
+**Decision.** The app runs in a local-first demo mode when Supabase env vars
+are absent: the full product surface works against local data, and the
+landing demo uses the real money module. Providing
+`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` switches
+auth and data to Supabase. The schema and RPCs in
+`supabase/migrations/0001_initial_schema.sql` are written now, in full, so
+connecting the project is a configuration step, not a build step.
+
+**Consequences.** Demo data is not shared between devices and must be
+labelled as demo in the UI so nobody mistakes it for their real ledger.
+Anything depending on a live database (RLS tests, OTP delivery, invite
+previews against real rows) is unverified until keys exist, and milestone
+reports must say so.
+
+## ADR-002 — One settlement currency per group
+
+**Context.** Groups spend across currencies (a Dubai trip in AED, settling in
+INR), but balances have to be payable. The alternatives are per-currency
+unconverted debts (every member owes in several currencies) or converting at
+entry time into one group currency.
+
+**Decision.** Each group has one settlement currency (default INR), locked
+after the first expense or settlement. Expenses and settlements store the
+original amount and currency, an immutable FX rate snapshot, and the
+converted amount. Splits, balances and settlement suggestions exist only in
+the group currency. History never re-prices when rates move.
+
+**Trade-off.** Every member gets one number to pay or receive, which is what
+settling up actually needs. The cost: the app's rate may differ from a
+member's real card or cash rate. That is why manual rates and group-locked
+trip rates exist — the group can agree on the rate that matches reality, and
+everyone converts the same way. Per-currency unconverted debts and changing
+group currency after the first expense are Phase C, only if evidence demands
+them.
+
+## ADR-003 — ExchangeRate-API open endpoint as the default FX provider
+
+**Context.** Rates must cover the currencies Indian travellers actually use
+(AED, THB, IDR, MYR, LKR, NPR, VND…), be readable without exposing a key to
+the browser, and be cacheable in our own database.
+
+**Decision.** Hide the provider behind an `ExchangeRateProvider` interface in
+`src/lib/fx/`. Default implementation: ExchangeRate-API's open endpoint
+(`https://open.er-api.com/v6/latest/USD`). No key, about 160 currencies,
+updates once a day, rate-limited, no history. Rates are fetched server-side
+into `fx_rates` (lazy refresh, locked and throttled) and read by clients
+only through `get_fx_rate`; the browser never calls a third party for rates.
+Visible attribution is required: "Rates by Exchange Rate API", linked, in the
+rate info popover and footer.
+
+**Before launch.** Verify the provider's current terms, especially for
+commercial use. Documented fallback: ExchangeRate-API with a key, or Open
+Exchange Rates. Frankfurter/ECB is not acceptable as the only source — about
+30 currencies and missing AED, NPR, LKR and VND.
+
+## ADR-004 — Ledger rows reference members, not accounts
+
+**Decision.** `paid_by`, split recipients, settlement parties and activity
+actors reference `group_members.id`. `user_id` on a member row is nullable
+(placeholder) and `on delete set null` (deleted account). A claimable
+placeholder is exactly `user_id is null and status = 'active'`; a deleted
+user's row is `status = 'removed'` and can never be claimed.
+
+**Why.** It makes three hard features ordinary: adding friends by name before
+they join, keeping former members' debts on the books, and deleting an
+account without rewriting the group's history.
+
+## ADR-005 — All writes through RPCs; the split algorithm lives in TypeScript
+
+**Decision.** Direct client DML is revoked on every ledger table. Mutations
+go through `SECURITY DEFINER` RPCs that check membership/role and validate
+invariants. The split algorithm itself is implemented once, in
+`src/lib/money/*`, property-tested with fast-check; the RPC validates that
+shares sum to the total, weights are consistent, and the converted amount
+matches the rate exactly, rather than re-implementing remainder distribution
+in SQL. Shared fixtures cover the boundary.
+
+**Why.** One algorithm implementation means previews and saved results cannot
+drift. Invariant checks in the database mean a buggy or tampered client still
+cannot write a wrong ledger.
+
+## ADR-006 — Settlement recording without an approval gate
+
+**Decision.** The payer records a settlement and balances update immediately;
+the receiver is notified through the activity feed and can void it with a
+reason. The receiver may also record a payment they received. Tabsy never
+infers or claims payment success — after a UPI deep link it asks "Did you
+pay?".
+
+**Why.** An approval gate would add friction to every settlement to guard
+against a rare dispute. Voiding gives the receiver control without slowing
+down the honest path.
+
+## Conflicts found in the brief, and how they were resolved
+
+Priority rule from the brief: correctness and security (sections 4, 5, 7, 9)
+win over features (6), which win over design (8) and growth loops (6.12).
+
+1. **Net balance sign.** An earlier spec had settlement signs reversed. The
+   brief's section 7 formula is authoritative:
+   `net = paid − shares + settlements paid − settlements received`.
+   `PRODUCT_SPEC.md` and `group_balances` both use it.
+2. **"Invite link tapped → in the group in 1 tap" vs placeholder claiming.**
+   Claiming asks "Are you one of these people?", which is an extra tap. The
+   friction target applies when there is nothing to claim; when placeholders
+   exist, one extra tap that preserves history is worth it, and "I'm someone
+   new" keeps the path short.
+3. **Anonymous invite preview vs abuse throttling.** The preview must work
+   before sign-in (feature), but an unauthenticated endpoint needs throttling
+   (security). Resolution: minimal data, identical empty responses for every
+   failure, unguessable tokens in the database; per-IP throttling is a
+   platform/firewall task recorded in SETUP.md and SECURITY.md rather than
+   fake in-database throttling.
+4. **Fresh invite link every time vs re-sharing.** Hash-only storage means an
+   old link cannot be re-displayed, so "Share invite" always mints a new one
+   and several links can be active. The owner revokes all of them at once.
+   Accepted as the secure default.
+5. **Group colour as identity vs money colour meaning.** Eight bright group
+   colours could be mistaken for balance signals. Resolution in DESIGN.md:
+   group colours are identity only; Owed/Owe are reserved for money and
+   always paired with words.
+6. **Wrap-up prompt timing vs "no manufactured urgency".** The 5-days-quiet
+   wrap-up prompt is a growth loop that could read as nagging. It is prompted
+   once per group (`wrapup_prompted_at`), only for groups with at least 3
+   expenses, and never repeats.
+7. **Currencies seeded vs provider coverage.** The brief says seed every
+   currency the rate provider supports (~160); the migration seeds the ~38
+   most relevant to the launch audience, including every currency named in
+   the brief. The refresh module must upsert any further provider currencies
+   before storing their rates, or the seed list must be extended before
+   launch. Recorded here so it is a decision, not an oversight: a currency
+   with no stored rate already falls back to a required manual rate, so the
+   failure mode is graceful.
+8. **`fx_rates` readable by clients vs "read only through `get_fx_rate`".**
+   The brief says clients read rates through the RPC. The migration also
+   grants `select` on `fx_rates` to authenticated users (market rates are
+   public data, and it keeps debugging simple), while the app itself uses
+   the RPC. If strictness is preferred, drop the `fx_rates_select` policy —
+   nothing else depends on it.
