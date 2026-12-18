@@ -6,10 +6,9 @@
  * unit), 3 for KWD (fils). Every amount in Tabsy is an integer count of
  * minor units; the exponent is what makes that count meaningful.
  *
- * This is the client-side mirror of the `currencies` table. The database is
- * seeded with every currency the rate provider supports; this list covers
- * the currencies an Indian group is realistically going to touch, plus the
- * majors. `getCurrency` throws on an unknown code rather than guessing an
+ * This is the client-side mirror of the `currencies` table: all 38 seeded
+ * currencies, so every picker can offer everything the database accepts.
+ * `getCurrency` throws on an unknown code rather than guessing an
  * exponent, because a wrong exponent silently corrupts money.
  */
 
@@ -50,6 +49,19 @@ const list: Currency[] = [
   { code: "KRW", name: "South Korean won", symbol: "₩", exponent: 0 },
   { code: "PKR", name: "Pakistani rupee", symbol: "Rs", exponent: 2 },
   { code: "BDT", name: "Bangladeshi taka", symbol: "৳", exponent: 2 },
+  { code: "SAR", name: "Saudi riyal", symbol: "ر.س", exponent: 2 },
+  { code: "QAR", name: "Qatari riyal", symbol: "ر.ق", exponent: 2 },
+  { code: "MVR", name: "Maldivian rufiyaa", symbol: "Rf", exponent: 2 },
+  { code: "MXN", name: "Mexican peso", symbol: "Mex$", exponent: 2 },
+  { code: "TRY", name: "Turkish lira", symbol: "₺", exponent: 2 },
+  { code: "PLN", name: "Polish zloty", symbol: "zł", exponent: 2 },
+  { code: "SEK", name: "Swedish krona", symbol: "kr", exponent: 2 },
+  { code: "NOK", name: "Norwegian krone", symbol: "kr", exponent: 2 },
+  { code: "DKK", name: "Danish krone", symbol: "kr", exponent: 2 },
+  { code: "PHP", name: "Philippine peso", symbol: "₱", exponent: 2 },
+  { code: "TWD", name: "New Taiwan dollar", symbol: "NT$", exponent: 2 },
+  { code: "OMR", name: "Omani rial", symbol: "ر.ع.", exponent: 3 },
+  { code: "BHD", name: "Bahraini dinar", symbol: "د.ب", exponent: 3 },
 ];
 
 /** All supported currencies, keyed by ISO code. */
