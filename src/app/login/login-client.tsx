@@ -20,6 +20,7 @@ import { haptic } from "@/lib/haptics";
 export function LoginClient({
   nextPath,
   authFailed,
+  authFailure = "failed",
   accountDeleted = false,
   sessionExpired = false,
   initialMode = "login",
@@ -27,6 +28,8 @@ export function LoginClient({
 }: {
   nextPath: string;
   authFailed: boolean;
+  /** Why the emailed link failed, when /auth/callback could tell. */
+  authFailure?: "failed" | "expired" | "unavailable";
   accountDeleted?: boolean;
   sessionExpired?: boolean;
   initialMode?: "login" | "signup";
@@ -140,8 +143,11 @@ export function LoginClient({
       )}
       {authFailed && (
         <p role="alert" className="mt-6 rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">
-          That link did not work — it may have expired. Log in below, or
-          use &ldquo;Forgot password?&rdquo; for a fresh reset link.
+          {authFailure === "expired"
+            ? "That link has expired or was already used. Log in below, or use “Forgot password?” for a fresh reset link."
+            : authFailure === "unavailable"
+              ? "We could not reach Tabsy to check that link. Try the link again in a moment, or log in below."
+              : "That link did not work. Log in below, or use “Forgot password?” for a fresh reset link."}
         </p>
       )}
 
