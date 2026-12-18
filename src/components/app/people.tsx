@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/money/format";
 import { aggregatePeople, type Person } from "@/lib/people";
 import { contactKey, removeContact } from "@/lib/contacts";
 import { RemoveContactButton, SyncContactsButton, useContacts } from "./contacts-ui";
+import { NettingView } from "./netting-view";
 import type { Group } from "@/lib/types";
 
 /**
@@ -241,6 +242,8 @@ export function PeopleView({
                 </p>
               </div>
             </div>
+
+            <NettingView key={selectedFresh.key} person={selectedFresh} />
 
             <div>
               <p className="mb-1 text-sm font-medium text-muted">Groups you share</p>
