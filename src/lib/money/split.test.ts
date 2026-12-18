@@ -1,6 +1,11 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  formatPercentageBps,
+  formatShareWeight,
+  parsePercentageBps,
+  parseShareWeight,
+  reduceShareWeights,
   splitEqual,
   splitExact,
   splitPercentage,
@@ -91,10 +96,103 @@ describe("splitShares", () => {
     expect(shares(result)).toEqual([5001, 2500, 2500]);
   });
 
-  it("rejects zero, fractional and oversized weights", () => {
+  it("rejects zero, unscaled-fractional and oversized weights", () => {
     expect(() => splitShares(100, [{ memberId: "a", weight: 0 }])).toThrow();
+    // Decimal shares must be scaled to integers first (parseShareWeight);
+    // a raw 1.5 weight is a caller bug, not something to round away.
     expect(() => splitShares(100, [{ memberId: "a", weight: 1.5 }])).toThrow();
-    expect(() => splitShares(100, [{ memberId: "a", weight: 1001 }])).toThrow();
+    expect(() => splitShares(100, [{ memberId: "a", weight: 1_000_001 }])).toThrow();
+  });
+
+  it("allocates decimal shares via scaled weights exactly", () => {
+    // 1.5 : 1 of ₹100.00 → 6000 / 4000.
+    const scaled = splitShares(10000, [
+      { memberId: "a", weight: parseShareWeight("1.5") },
+      { memberId: "b", weight: parseShareWeight("1") },
+    ]);
+    expect(shares(scaled)).toEqual([6000, 4000]);
+    // GCD-reduced weights (3:2, what gets stored) allocate identically,
+    // including the largest-remainder paise on an awkward total.
+    const reduced = splitShares(10001, [
+      { memberId: "a", weight: 3 },
+      { memberId: "b", weight: 2 },
+    ]);
+    const unreduced = splitShares(10001, [
+      { memberId: "a", weight: 1500 },
+      { memberId: "b", weight: 1000 },
+    ]);
+    expect(shares(reduced)).toEqual(shares(unreduced));
+    expect(reduced.reduce((acc, r) => acc + r.shareMinor, 0)).toBe(10001);
+  });
+});
+
+describe("parseShareWeight / formatShareWeight / reduceShareWeights", () => {
+  it("scales decimal shares by 1000 exactly", () => {
+    expect(parseShareWeight("1")).toBe(1000);
+    expect(parseShareWeight("1.5")).toBe(1500);
+    expect(parseShareWeight("0.25")).toBe(250);
+    expect(parseShareWeight("0.001")).toBe(1);
+    expect(parseShareWeight(" 2.500 ")).toBe(2500);
+    expect(parseShareWeight(".5")).toBe(500);
+  });
+
+  it("rejects bad shares with specific messages, never mangling", () => {
+    expect(() => parseShareWeight("")).toThrow(/Enter a number of shares/);
+    expect(() => parseShareWeight("0")).toThrow(/above 0/);
+    expect(() => parseShareWeight("-1")).toThrow(/doesn't look like/);
+    expect(() => parseShareWeight("1,5")).toThrow(/doesn't look like/);
+    expect(() => parseShareWeight("abc")).toThrow(/doesn't look like/);
+    expect(() => parseShareWeight("1.2345")).toThrow(/at most 3 decimal places/);
+    expect(() => parseShareWeight("1001")).toThrow(/at most 1000/);
+  });
+
+  it("formats scaled weights back for inputs", () => {
+    expect(formatShareWeight(1500)).toBe("1.5");
+    expect(formatShareWeight(1000)).toBe("1");
+    expect(formatShareWeight(250)).toBe("0.25");
+    expect(formatShareWeight(1)).toBe("0.001");
+  });
+
+  it("reduces weights by GCD, preserving ratios", () => {
+    expect(reduceShareWeights([1500, 1000])).toEqual([3, 2]);
+    expect(reduceShareWeights([1000, 1000, 1000])).toEqual([1, 1, 1]);
+    expect(reduceShareWeights([2000, 1000])).toEqual([2, 1]);
+    expect(reduceShareWeights([1001, 1000])).toEqual([1001, 1000]);
+    expect(reduceShareWeights([500])).toEqual([1]);
+  });
+});
+
+describe("parsePercentageBps / formatPercentageBps", () => {
+  it("parses decimal percentages to exact basis points", () => {
+    expect(parsePercentageBps("50")).toBe(5000);
+    expect(parsePercentageBps("12.5")).toBe(1250);
+    expect(parsePercentageBps("33.33")).toBe(3333);
+    expect(parsePercentageBps("0.01")).toBe(1);
+    expect(parsePercentageBps("100")).toBe(10000);
+    expect(parsePercentageBps("0")).toBe(0);
+    // The classic float trap: 0.29% and 33.33+33.33+33.34 sum exactly.
+    expect(parsePercentageBps("0.29")).toBe(29);
+    expect(
+      parsePercentageBps("33.33") +
+        parsePercentageBps("33.33") +
+        parsePercentageBps("33.34"),
+    ).toBe(10000);
+  });
+
+  it("rejects bad percentages with specific messages, never rounding", () => {
+    expect(() => parsePercentageBps("")).toThrow(/Enter a percentage/);
+    expect(() => parsePercentageBps("33.333")).toThrow(/at most 2 decimal places/);
+    expect(() => parsePercentageBps("100.01")).toThrow(/more than 100%/);
+    expect(() => parsePercentageBps("-5")).toThrow(/doesn't look like/);
+    expect(() => parsePercentageBps("50%")).toThrow(/doesn't look like/);
+  });
+
+  it("formats basis points back for inputs", () => {
+    expect(formatPercentageBps(3333)).toBe("33.33");
+    expect(formatPercentageBps(1250)).toBe("12.5");
+    expect(formatPercentageBps(10000)).toBe("100");
+    expect(formatPercentageBps(1)).toBe("0.01");
+    expect(formatPercentageBps(0)).toBe("0");
   });
 });
 
