@@ -44,7 +44,7 @@ function SettleForm({
   onClose: () => void;
   target: SettleTarget | null;
 }) {
-  const { recordSettlement } = useTabsy();
+  const { recordSettlement, mode, updateMemberUpi } = useTabsy();
   const you = group.members.find((m) => m.isYou) ?? group.members[0]!;
   const exponent = getCurrency(group.currency)?.exponent ?? 2;
   const [fromId, setFromId] = useState(target?.fromMemberId ?? you.id);
@@ -61,6 +61,7 @@ function SettleForm({
   const [qrState, setQrState] = useState<{ link: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
 
   const amountMinor = useMemo(() => {
@@ -73,7 +74,12 @@ function SettleForm({
 
   const receiver = group.members.find((m) => m.id === toId);
   const payer = group.members.find((m) => m.id === fromId);
+  const receiverIsYou = Boolean(receiver?.isYou);
+  // Real UPI links only for the user's own data (cloud or device) and
+  // only to a valid VPA the user entered — demo seed VPAs are fake.
   const canUpi =
+    mode !== "demo" &&
+    !receiverIsYou &&
     group.currency === "INR" &&
     receiver?.upiId &&
     validateVpa(receiver.upiId) &&
@@ -104,7 +110,8 @@ function SettleForm({
     };
   }, [upiLink]);
 
-  function record(paidMethod: SettlementMethod) {
+  async function record(paidMethod: SettlementMethod) {
+    if (saving) return;
     if (!amountMinor || amountMinor <= 0) {
       setError("Enter an amount above zero.");
       return;
@@ -113,26 +120,32 @@ function SettleForm({
       setError("Pick two different people.");
       return;
     }
-    recordSettlement({
-      groupId: group.id,
-      fromMemberId: fromId,
-      toMemberId: toId,
-      amountMinor,
-      originalAmountMinor: amountMinor,
-      originalCurrency: group.currency,
-      fxRate: "1",
-      method: paidMethod,
-      date: todayISO(),
-      recordedByMemberId: you.id,
-    });
-    toast.success("Settlement recorded", {
-      description: `${memberName(group, fromId)} paid ${memberName(group, toId)} ${formatMoney(amountMinor, group.currency)}`,
-    });
-    onClose();
+    setSaving(true);
+    try {
+      const saved = await recordSettlement({
+        groupId: group.id,
+        fromMemberId: fromId,
+        toMemberId: toId,
+        amountMinor,
+        originalAmountMinor: amountMinor,
+        originalCurrency: group.currency,
+        fxRate: "1",
+        method: paidMethod,
+        date: todayISO(),
+        recordedByMemberId: you.id,
+      });
+      if (!saved) return; // store showed the error; keep the sheet open
+      toast.success("Settlement recorded", {
+        description: `${memberName(group, fromId)} paid ${memberName(group, toId)} ${formatMoney(amountMinor, group.currency)}`,
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   }
 
-  const nudgeText = receiver
-    ? `Hey ${receiver.name}, you owe ${amountMinor ? formatMoney(amountMinor, group.currency) : ""} for ${group.name}. You can pay and mark it here: ${typeof window !== "undefined" ? window.location.origin : ""}/app?group=${group.id}`
+  const nudgeText = payer
+    ? `Hey ${payer.name}, you owe ${amountMinor ? formatMoney(amountMinor, group.currency) : ""} for ${group.name}. You can pay and mark it here: ${typeof window !== "undefined" ? window.location.origin : ""}/app`
     : "";
 
   return (
@@ -193,7 +206,9 @@ function SettleForm({
               Tabsy can&rsquo;t see your UPI app, so only record it once the payment has gone through.
             </p>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <PrimaryButton onClick={() => record("upi")}>Yes, record it</PrimaryButton>
+              <PrimaryButton onClick={() => record("upi")} disabled={saving}>
+                {saving ? "Saving…" : "Yes, record it"}
+              </PrimaryButton>
               <SecondaryButton onClick={() => setAwaitingConfirm(false)}>Not yet</SecondaryButton>
             </div>
           </div>
@@ -231,18 +246,51 @@ function SettleForm({
               </div>
             )}
 
-            {group.currency === "INR" && receiver && !receiver.upiId && (
+            {mode === "demo" && group.currency === "INR" && (
               <p className="text-sm text-muted">
-                {receiver.isYou ? "You have" : `${receiver.name} has`} no UPI ID saved, so pay another way and record it below.
+                Demo data uses fake UPI IDs, so no real payment can be opened
+                here. Record the settlement below to see how it works.
               </p>
+            )}
+            {mode !== "demo" && receiverIsYou && group.currency === "INR" && (
+              <p className="text-sm text-muted">
+                This payment is coming to you, so there is nothing to pay here.
+                Once {payer?.name ?? "they"} has paid you, record it below.
+              </p>
+            )}
+            {mode === "cloud" && group.currency === "INR" && receiver && !receiverIsYou && !receiver.upiId && (
+              <p className="text-sm text-muted">
+                {receiver.name} has no UPI ID saved, so pay another way and record it below.
+              </p>
+            )}
+            {mode === "device" && group.currency === "INR" && receiver && !receiverIsYou && !validateVpa(receiver.upiId ?? "") && (
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-muted">
+                  {receiver.name}&rsquo;s UPI ID (optional)
+                </span>
+                <input
+                  defaultValue={receiver.upiId ?? ""}
+                  key={receiver.id}
+                  onChange={(e) => updateMemberUpi(group.id, receiver.id, e.target.value.trim())}
+                  placeholder="theirname@okhdfcbank"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  aria-label={`${receiver.name}'s UPI ID`}
+                  className={inputClass}
+                />
+                <span className="mt-1 block text-[13px] text-muted">
+                  Saved on this device only. Add it and the Pay via UPI
+                  button appears with the exact amount.
+                </span>
+              </label>
             )}
 
             <div>
               <p className="mb-2 text-sm font-medium text-muted">Paid another way?</p>
               <div className="flex flex-wrap gap-2">
-                {(["cash", "bank", "other"] as SettlementMethod[]).map((m) => (
+                {(["upi", "cash", "bank", "other"] as SettlementMethod[]).map((m) => (
                   <Chip key={m} active={method === m} onClick={() => setMethod(m)}>
-                    {m === "cash" ? "Cash" : m === "bank" ? "Bank transfer" : "Other"}
+                    {m === "upi" ? "UPI" : m === "cash" ? "Cash" : m === "bank" ? "Bank transfer" : "Other"}
                   </Chip>
                 ))}
               </div>
@@ -252,11 +300,11 @@ function SettleForm({
               <p role="alert" className="rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">{error}</p>
             )}
 
-            <PrimaryButton onClick={() => record(method === "upi" ? "other" : method)} className="w-full">
-              Record payment
+            <PrimaryButton onClick={() => record(method)} className="w-full" disabled={saving}>
+              {saving ? "Saving…" : "Record payment"}
             </PrimaryButton>
 
-            {receiver && !receiver.isYou && fromId !== you.id && (
+            {payer && !payer.isYou && (
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(nudgeText)}`}
                 target="_blank"
@@ -264,7 +312,7 @@ function SettleForm({
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-ink font-semibold text-ink"
               >
                 <MessageCircle size={19} strokeWidth={1.75} />
-                Nudge {receiver.name} on WhatsApp
+                Nudge {payer.name} on WhatsApp
               </a>
             )}
           </>

@@ -115,15 +115,20 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
     setSettleOpen(true);
   }
 
-  function deleteWithUndo(expense: Expense) {
-    store.deleteExpense(expense.id);
+  async function deleteWithUndo(expense: Expense) {
     setDetail(null);
+    const saved = await store.deleteExpense(expense.id);
+    if (!saved) return; // store showed the error
     toast("Expense deleted", {
       description: expense.description,
       duration: 8000,
       action: {
         label: "Undo",
-        onClick: () => store.restoreExpense(expense.id),
+        onClick: () => {
+          void store.restoreExpense(expense.id).then((restored) => {
+            if (restored) toast("Expense restored");
+          });
+        },
       },
     });
   }
@@ -294,9 +299,10 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                             <span className="amount shrink-0 font-bold">{formatMoney(s.amountMinor, group.currency)}</span>
                             {!s.voidedAt && (
                               <button
-                                onClick={() => {
-                                  store.voidSettlement(s.id, "marked void from the group");
-                                  toast("Settlement voided", { description: "Balances have been updated." });
+                                onClick={async () => {
+                                  const saved = await store.voidSettlement(s.id, "marked void from the group");
+                                  if (saved)
+                                    toast("Settlement voided", { description: "Balances have been updated." });
                                 }}
                                 className="shrink-0 text-sm font-semibold text-owe"
                               >
@@ -385,7 +391,7 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 {plan.map((t, i) => {
                   const involved = t.from === you.id || t.to === you.id;
                   const debtor = group.members.find((m) => m.id === t.from);
-                  const nudge = `Hey ${debtor?.name}, you owe ${formatMoney(t.amountMinor, group.currency)} for ${group.name}. You can pay and mark it here: ${typeof window !== "undefined" ? window.location.origin : ""}/app?group=${group.id}`;
+                  const nudge = `Hey ${debtor?.name}, you owe ${formatMoney(t.amountMinor, group.currency)} for ${group.name}. You can pay and mark it here: ${typeof window !== "undefined" ? window.location.origin : ""}/app`;
                   return (
                     <li key={i} className="flex items-center gap-3 py-3.5">
                       <span className="min-w-0 flex-1 leading-snug">
@@ -545,9 +551,10 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
             {
               label: "Archive group",
               icon: Archive,
-              action: () => {
-                store.archiveGroup(group.id);
+              action: async () => {
                 setMenuOpen(false);
+                const saved = await store.archiveGroup(group.id);
+                if (!saved) return;
                 toast("Group archived", { description: "It stays viewable from your groups." });
                 onBack();
               },
@@ -573,7 +580,9 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
       <Sheet open={addPersonOpen} onClose={() => setAddPersonOpen(false)} title="Add someone by name">
         <div className="space-y-4">
           <p className="leading-relaxed text-muted">
-            They don&rsquo;t need an account. Record expenses with them now, and they can claim their spot when they open an invite link.
+            {store.mode === "device"
+              ? "They don't need an account. Add them by name and record expenses with them now. This group is on this device only, so they can't see it until you sign in and invite them."
+              : "They don't need an account. Add them by name and record expenses with them now; they can join the group later with your invite link."}
           </p>
           <input
             value={personName}
@@ -592,7 +601,12 @@ export function GroupView({ group, onBack }: { group: Group; onBack: () => void 
                 const member = await store.addPlaceholder(group.id, personName.trim());
                 setPersonName("");
                 setAddPersonOpen(false);
-                toast.success(`${member.name} added`, { description: "Not on Tabsy yet. Nudge them with an invite link." });
+                toast.success(`${member.name} added`, {
+                  description:
+                    store.mode === "device"
+                      ? "Added by name on this device."
+                      : "Not on Tabsy yet. Nudge them with an invite link.",
+                });
               } catch (e) {
                 toast.error("Could not add them", {
                   description: e instanceof Error ? e.message : "Check your connection and try again.",

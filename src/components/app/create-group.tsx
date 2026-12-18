@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Check, MessageCircle, Share2, X } from "lucide-react";
+import Link from "next/link";
 import { Sheet, PrimaryButton, Avatar, Chip, inputClass } from "@/components/primitives";
 import { useTabsy } from "@/lib/store";
 import { GROUP_COLORS, type Group, type GroupType } from "@/lib/types";
@@ -37,7 +38,7 @@ function CreateGroupForm({
   onClose: () => void;
   onCreated: (group: Group) => void;
 }) {
-  const { createGroup, state } = useTabsy();
+  const { createGroup, state, mode } = useTabsy();
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("🏠");
   const [type, setType] = useState<GroupType>("flat");
@@ -194,7 +195,9 @@ function CreateGroupForm({
         <div>
           <p className="mb-1 text-sm font-medium text-muted">Add names now (optional)</p>
           <p className="mb-2.5 text-[13px] leading-relaxed text-muted">
-            Friends don&rsquo;t need the app for you to record what they owe. They claim their spot when they join.
+            {mode === "device"
+              ? "Friends don't need the app for you to record what they owe. This group stays on this device, so there is no invite link until you sign in."
+              : "Friends don't need the app for you to record what they owe. Send them the invite link when they are ready to join."}
           </p>
           {names.length > 0 && (
             <div className="mb-2.5 flex flex-wrap gap-2">
@@ -259,7 +262,7 @@ export function InviteSheet({
   open: boolean;
   onClose: () => void;
 }) {
-  const { mode, createInviteLink } = useTabsy();
+  const { mode, createInviteLink, cloudConfigured } = useTabsy();
   const [openCount, setOpenCount] = useState(0);
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
@@ -312,9 +315,50 @@ export function InviteSheet({
   const linkError = cloudInvite.key === inviteKey ? cloudInvite.error : null;
 
   if (!group) return null;
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://tabsy.vercel.app";
+  if (mode === "device") {
+    return (
+      <Sheet open={open} onClose={onClose} title={`Invite to ${group.name}`}>
+        <div className="space-y-4">
+          <div className="rounded-[16px] px-4 py-4 text-navy" style={{ background: group.color }}>
+            <p className="font-display text-xl font-bold">{group.emoji} {group.name}</p>
+            <p className="mt-0.5 text-sm font-medium text-navy/70">
+              {group.members.length} {group.members.length === 1 ? "member" : "members"} so far
+            </p>
+          </div>
+          <p className="leading-relaxed text-muted">
+            This group lives only on this device, so there is no invite
+            link to share — friends can&rsquo;t see it, and a link would
+            not work. Sign in to sync this group to your account, then
+            invite people for real. Your device groups stay untouched
+            until you import them.
+          </p>
+          <Link
+            href="/login?next=/app"
+            className="flex h-[52px] w-full items-center justify-center rounded-[14px] bg-mango font-semibold text-navy transition active:translate-y-px"
+          >
+            Sign in to invite friends
+          </Link>
+          <div>
+            <p className="mb-2 text-sm font-medium text-muted">In this group</p>
+            <ul className="divide-y divide-line">
+              {group.members.map((m) => (
+                <li key={m.id} className="flex items-center gap-3 py-2.5">
+                  <Avatar member={m} size={34} />
+                  <span className="flex-1 font-medium">{m.isYou ? "You" : m.name}</span>
+                  {m.placeholder && <span className="text-[13px] text-muted">Added by name</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </Sheet>
+    );
+  }
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://tabsy-rouge.vercel.app";
   const demoLink = `${origin}/join/${token}?g=${encodeURIComponent(group.name)}&e=${encodeURIComponent(group.emoji)}&c=${encodeURIComponent(group.color)}&n=${group.members.length}`;
-  const link = mode === "cloud" ? (cloudLink ?? "") : demoLink;
+  // Query-param demo links exist only in unconfigured dev builds; a
+  // configured build never mints a link that pretends to be an invite.
+  const link = mode === "cloud" ? (cloudLink ?? "") : cloudConfigured ? "" : demoLink;
   const linkReady = link.length > 0;
   const message = `Join ${group.name} on Tabsy so we can split costs: ${link}`;
   const placeholders = group.members.filter((m) => m.placeholder);
@@ -395,7 +439,7 @@ export function InviteSheet({
           </ul>
           {placeholders.length > 0 && (
             <p className="mt-2 text-sm text-muted">
-              When {placeholders.map((p) => p.name).join(", ")} open the link, they can claim their name and keep their history.
+              Send the link to {placeholders.map((p) => p.name).join(", ")} when they are ready to join the group.
             </p>
           )}
         </div>
