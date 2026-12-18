@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Logo } from "@/components/primitives";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { AuthForm } from "@/components/app/auth-form";
+import { AuthForm, SetNewPassword } from "@/components/app/auth-form";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
 import { pendingDeviceGroups } from "@/lib/device";
@@ -22,11 +22,16 @@ export function LoginClient({
   authFailed,
   accountDeleted = false,
   sessionExpired = false,
+  initialMode = "login",
+  setPassword = false,
 }: {
   nextPath: string;
   authFailed: boolean;
   accountDeleted?: boolean;
   sessionExpired?: boolean;
+  initialMode?: "login" | "signup";
+  /** Arrived from a password-reset link (recovery session exchanged). */
+  setPassword?: boolean;
 }) {
   const router = useRouter();
   const [checking, setChecking] = useState(isSupabaseConfigured);
@@ -49,11 +54,16 @@ export function LoginClient({
     const showSession = async (userId: string, email: string | undefined) => {
       const { data } = await supabase
         .from("profiles")
-        .select("display_name")
+        .select("display_name, username")
         .eq("id", userId)
         .maybeSingle();
       if (cancelled) return;
-      setSignedInAs(data?.display_name?.trim() || email || "your account");
+      setSignedInAs(
+        data?.display_name?.trim() ||
+          (data?.username ? `@${data.username}` : null) ||
+          email ||
+          "your account",
+      );
       setChecking(false);
     };
     supabase.auth.getSession().then(({ data }) => {
@@ -108,11 +118,11 @@ export function LoginClient({
 
       <div className="relative mx-auto my-auto w-full max-w-[520px] py-10 lg:rounded-[28px] lg:border lg:border-line lg:bg-surface lg:p-10 lg:shadow-[var(--shadow-sheet)]">
       <h1 className="font-display text-[36px] font-extrabold leading-tight tracking-tight">
-        Sign in to Tabsy
+        {setPassword ? "Set a new password" : "Sign in to Tabsy"}
       </h1>
       <p className="mt-3 max-w-[44ch] leading-relaxed text-muted">
-        Your groups, balances and settle-ups, synced across phones. Email
-        sign-in — no password to remember.
+        Your groups, balances and settle-ups, synced across phones.
+        Username and password. No email codes.
       </p>
 
       {accountDeleted && (
@@ -130,8 +140,8 @@ export function LoginClient({
       )}
       {authFailed && (
         <p role="alert" className="mt-6 rounded-[12px] bg-owe/10 px-4 py-3 font-medium text-owe">
-          That sign-in link did not work — it may have expired. Request a
-          fresh one below.
+          That link did not work — it may have expired. Log in below, or
+          use &ldquo;Forgot password?&rdquo; for a fresh reset link.
         </p>
       )}
 
@@ -140,6 +150,14 @@ export function LoginClient({
           <p className="rounded-[16px] bg-surface px-5 py-6 text-muted" aria-busy="true">
             Checking if you are already signed in…
           </p>
+        ) : setPassword && signedInAs ? (
+          <div>
+            <p className="mb-4 text-sm leading-relaxed text-muted">
+              You followed a password reset link, {signedInAs}. Set a new
+              password to finish.
+            </p>
+            <SetNewPassword onDone={() => router.replace(nextPath)} />
+          </div>
         ) : signedInAs ? (
           <div>
             <button
@@ -162,7 +180,11 @@ export function LoginClient({
           </div>
         ) : (
           <>
-            <AuthForm nextPath={nextPath} onSignedIn={() => router.replace(nextPath)} />
+            <AuthForm
+              nextPath={nextPath}
+              initialMode={initialMode}
+              onSignedIn={() => router.replace(nextPath)}
+            />
             <p className="mt-3 text-center text-sm text-muted">
               You stay signed in on this device until you log out.
             </p>

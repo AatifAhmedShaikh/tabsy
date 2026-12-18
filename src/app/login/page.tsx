@@ -10,7 +10,14 @@ export const metadata: Metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; auth?: string; deleted?: string; session?: string }>;
+  searchParams: Promise<{
+    next?: string;
+    auth?: string;
+    deleted?: string;
+    session?: string;
+    mode?: string;
+    setpassword?: string;
+  }>;
 }) {
   const params = await searchParams;
   const nextPath = safeNextPath(params.next) ?? "/app";
@@ -20,6 +27,8 @@ export default async function LoginPage({
       authFailed={params.auth === "failed"}
       accountDeleted={params.deleted === "1"}
       sessionExpired={params.session === "expired"}
+      initialMode={params.mode === "signup" ? "signup" : "login"}
+      setPassword={params.setpassword === "1"}
     />
   );
 }

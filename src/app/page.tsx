@@ -73,7 +73,7 @@ export default function LandingPage() {
           <ThemeToggle />
           <SessionCta />
           <Link
-            href="/login?next=/app%3Fnew%3D1"
+            href="/login?mode=signup&next=/app%3Fnew%3D1"
             className="inline-flex h-11 items-center rounded-full bg-mango px-5 font-semibold text-navy transition active:translate-y-px"
           >
             Start a group
@@ -105,7 +105,7 @@ export default function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
-                href="/login?next=/app%3Fnew%3D1"
+                href="/login?mode=signup&next=/app%3Fnew%3D1"
                 className="inline-flex h-[52px] items-center rounded-[14px] bg-mango px-7 text-base font-semibold text-navy transition active:translate-y-px"
               >
                 Start a group
@@ -118,7 +118,7 @@ export default function LandingPage() {
               </a>
             </div>
             <p className="mt-4 text-sm text-muted">
-              Free for friend groups. Sign in with email — no password.
+              Free for friend groups. Username and password — no email codes.
               Sync your contacts and adding friends is one tap. Works in
               the browser, installs to your home screen.
             </p>
@@ -270,7 +270,7 @@ export default function LandingPage() {
               expense. That is the whole setup.
             </p>
             <Link
-              href="/login?next=/app%3Fnew%3D1"
+              href="/login?mode=signup&next=/app%3Fnew%3D1"
               className="mt-6 inline-flex h-[52px] items-center rounded-[14px] bg-navy px-7 font-semibold text-white transition active:translate-y-px"
             >
               Start a group
